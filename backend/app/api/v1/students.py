@@ -36,7 +36,8 @@ def create_student(
 ):
     """Tạo mới hồ sơ sinh viên."""
     service = StudentService(db)
-    return service.create_student(student_in)
+    student = service.create_student(student_in)
+    return StudentService.serialize_student(student)
 
 @router.get("/{student_id}", response_model=StudentDetailResponse)
 def get_student(student_id: int, db: Session = Depends(get_db)):
@@ -45,7 +46,7 @@ def get_student(student_id: int, db: Session = Depends(get_db)):
     student = service.get_student_by_id(student_id)
     if not student:
         raise HTTPException(status_code=404, detail="Không tìm thấy sinh viên.")
-    return student
+    return StudentService.serialize_student(student, include_face_profile=True)
 
 @router.put("/{student_id}", response_model=StudentResponse)
 def update_student(
@@ -56,7 +57,8 @@ def update_student(
 ):
     """Cập nhật thông tin sinh viên."""
     service = StudentService(db)
-    return service.update_student(student_id, student_in)
+    student = service.update_student(student_id, student_in)
+    return StudentService.serialize_student(student)
 
 @router.delete("/{student_id}")
 def delete_student(

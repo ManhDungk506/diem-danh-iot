@@ -1,61 +1,47 @@
 # HƯỚNG DẪN SỬ DỤNG HỆ THỐNG (USER GUIDE)
 
-Tài liệu hướng dẫn dành cho Quản trị viên, Giảng viên và Người vận hành hệ thống điểm danh.
+Tài liệu hướng dẫn dành cho Giảng viên và Quản trị viên vận hành hệ thống điểm danh IoT & AI.
 
 ---
 
 ## 1. Khởi động hệ thống trên máy tính Windows
 
-1. **Khởi động Backend:**
-   - Chạy script: `scripts/start-backend.bat` hoặc:
-     ```bash
-     cd backend
-     .\venv\Scripts\uvicorn app.main:app --reload --port 8000
+1. **Khởi động Backend (SQLite tự động khởi tạo):**
+   - Chạy `scripts/start-backend.bat` hoặc tại `backend/`:
+     ```powershell
+     .\venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
      ```
-   - Swagger UI sẽ mở tại: `http://localhost:8000/docs`
-2. **Khởi động Frontend:**
-   - Chạy script: `scripts/start-frontend.bat` hoặc:
-     ```bash
-     cd frontend
+   - Swagger UI: `http://localhost:8000/docs`
+2. **Khởi động Website Giảng viên (Frontend):**
+   - Chạy `scripts/start-frontend.bat` hoặc tại `frontend/`:
+     ```powershell
      npm run dev
      ```
-   - Giao diện web sẽ mở tại: `http://localhost:5173`
+   - Mở trình duyệt: `http://localhost:5173`
 
 ---
 
-## 2. Quy trình đăng nhập và nạp dữ liệu mẫu
-- **Tài khoản Admin:** `admin` / Mật khẩu: `admin123`
-- **Tài khoản Giảng viên:** `gv_nguyenvanan` / Mật khẩu: `admin123`
-- Hệ thống đã tự động nạp sẵn dữ liệu demo cho các sinh viên:
-  - `22123456` – Nguyễn Hoàng Long
-  - `22123457` – Lê Thị Mai Anh
-  - `22123458` – Trần Đình Trọng
+## 2. Đăng nhập & Tài khoản mẫu
+- **Giảng viên:** `gv_nguyenvanan` / Mật khẩu: `admin123`
+- **Admin:** `admin` / Mật khẩu: `admin123`
 
 ---
 
-## 3. Quy trình Đăng ký Ảnh Khuôn Mặt Tham Chiếu
-1. Truy cập mục **Quản lý Sinh viên** trên thanh menu bên trái.
-2. Tìm sinh viên cần đăng ký, bấm **Đăng Ký Ảnh AI**.
-3. Người vận hành có thể:
-   - **Tải ảnh lên từ máy tính:** Chọn ảnh chụp chân dung rõ nét.
-   - **Chụp trực tiếp bằng Webcam laptop:** Nhìn thẳng vào webcam và bấm **Chụp Ngay**.
-4. Hệ thống AI YuNet sẽ tự động kiểm tra chất lượng (độ mờ, độ sáng), phát hiện đúng 1 khuôn mặt và trích xuất vector đặc trưng SFace 128 chiều lưu vào cơ sở dữ liệu.
+## 3. Chuẩn bị trước buổi học (Trên Website Giảng viên)
+1. Vào **Quản lý Sinh viên** $\rightarrow$ thêm sinh viên $\rightarrow$ bấm **Đăng Ký Ảnh AI** (tải ảnh hoặc chụp webcam laptop để trích xuất vector SFace 128 chiều).
+2. Vào **Lớp & Môn học** $\rightarrow$ tạo Môn học, Lớp học phần và gán sinh viên vào Lớp học phần.
+3. Vào **Quản lý Buổi học** $\rightarrow$ tạo buổi học theo học phần, chọn ngày giờ, ngưỡng đi muộn (mặc định 15 phút) và gắn thiết bị `DEV_ESP32_S3`.
 
 ---
 
-## 4. Quy trình Vận hành Điểm Danh Tại Lớp Học
-1. Giảng viên vào mục **Điểm danh QR & AI**.
-2. Chọn buổi học tương ứng (ví dụ: `SES_IOT101_ACTIVE`).
-3. Sinh viên đưa mã QR trên thẻ sinh viên vào camera laptop:
-   - Hệ thống tự động nhận diện mã QR và tra cứu MSSV trong database.
-   - Hiển thị tên sinh viên và chuyển sang chế độ chụp khuôn mặt.
-4. Sinh viên nhìn thẳng vào webcam:
-   - Camera tự động chụp lại khung hình thực tế.
-   - AI so sánh vector hiện tại với vector tham chiếu đã đăng ký.
-   - Nếu khớp (Score $\ge$ 0.65): Hệ thống ghi nhận điểm danh thành công, màn hình LCD cập nhật chữ xanh, LED xanh phát sáng và còi Buzzer phát 1 tiếng bíp ngắn.
-   - Nếu không khớp hoặc phát hiện gian lận: LED đỏ sáng, còi Buzzer phát 2 tiếng bíp cảnh báo và từ chối ghi nhận.
+## 4. Quy trình điểm danh chính thức (Thiết bị ESP32-S3)
+1. Cấp MSSV cho 5 thẻ trắng MIFARE Classic 1K bằng lệnh `WRITE:<MSSV>` trên Serial Monitor của ESP32-S3 (ghi vào Block 4).
+2. Sinh viên quẹt thẻ trên **RC522** và nhìn vào camera **OV3660**.
+3. ESP32-S3 gửi MSSV + ảnh JPEG VGA lên `POST /api/v1/attendance/esp32/verify`.
+4. Backend xác minh YuNet + SFace (ngưỡng `0.48`), ghi nhận đúng giờ/đi muộn, trả kết quả hiển thị lên **TFT ST7789 240×240** và tự động cập nhật trên **Dashboard Giảng viên** mỗi 5 giây.
+5. Cuối buổi, giảng viên bấm **Đóng Buổi & Chốt Vắng** để chuyển các sinh viên chưa điểm danh sang trạng thái **Vắng** và bấm **Xuất CSV**.
 
 ---
 
-## 5. Xuất Báo Cáo
-- Vào mục **Lịch sử & Báo cáo** $\rightarrow$ chọn buổi học $\rightarrow$ bấm **Xuất File CSV (Excel)** để tải về bảng điểm danh đầy đủ.
+## 5. Công cụ Mô phỏng trên Web (Phục vụ kiểm thử phần mềm)
+Khi chưa có mạch ESP32-S3 thực tế, có thể dùng trang **Điểm danh QR & AI** và **Mô phỏng IoT (LCD)** trên giao diện web để kiểm thử toàn bộ luồng camera, AI YuNet/SFace và thống kê Database.

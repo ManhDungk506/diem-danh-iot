@@ -47,7 +47,8 @@ yarn-error.log*
 *.db
 *.db-journal
 *.db-wal
-backend/attendance.db
+*.bak
+backend/attendance.db*
 backend/data/faces/*
 !backend/data/faces/.gitkeep
 data/faces/*

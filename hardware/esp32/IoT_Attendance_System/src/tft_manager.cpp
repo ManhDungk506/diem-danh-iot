@@ -14,6 +14,9 @@
 #define COLOR_TEXT_MUTED   0xBDF7
 
 static Adafruit_ST7789* tft = nullptr;
+#if TFT_PIN_CS < 0
+static SPIClass tft_dedicated_spi(HSPI);
+#endif
 
 // Hàm phụ trợ cắt chuỗi để không tràn màn hình 240px
 static String truncate_text(const String& text, size_t max_len) {
@@ -45,7 +48,14 @@ void tft_init(SPIClass* spi_bus) {
     }
 
     if (tft == nullptr) {
+#if TFT_PIN_CS < 0
+        // Màn hình không có CS không thể chia sẻ bus SPI với RC522 -> dùng bus HSPI riêng
+        tft_dedicated_spi.begin(TFT_SPI_SCK, -1, TFT_SPI_MOSI, -1);
+        tft = new Adafruit_ST7789(&tft_dedicated_spi, TFT_PIN_CS, TFT_PIN_DC, TFT_PIN_RST);
+        Serial.println("[TFT] Che do khong CS: su dung bus HSPI tach biet khoi RC522.");
+#else
         tft = new Adafruit_ST7789(spi_bus, TFT_PIN_CS, TFT_PIN_DC, TFT_PIN_RST);
+#endif
     }
 
 #if TFT_PIN_CS < 0

@@ -72,16 +72,22 @@ class AttendanceService:
     def _is_student_enrolled_in_session(self, student: Student, session: AttendanceSession) -> bool:
         """Kiểm tra sinh viên có thuộc lớp học phần / môn học / lớp của buổi điểm danh hay không."""
         if session.course_id:
-            enr = (
+            course_has_enrollments = (
                 self.db.query(Enrollment)
-                .filter(
-                    Enrollment.student_id == student.id,
-                    Enrollment.course_id == session.course_id,
-                )
+                .filter(Enrollment.course_id == session.course_id)
                 .first()
+                is not None
             )
-            if enr:
-                return True
+            if course_has_enrollments:
+                enr = (
+                    self.db.query(Enrollment)
+                    .filter(
+                        Enrollment.student_id == student.id,
+                        Enrollment.course_id == session.course_id,
+                    )
+                    .first()
+                )
+                return enr is not None
 
         enr_legacy = (
             self.db.query(Enrollment)
@@ -97,7 +103,6 @@ class AttendanceService:
         if session.class_id and student.class_id == session.class_id:
             return True
 
-        # Nếu buổi học và course chưa có bất kỳ enrollment nào trong DB (trường hợp unit test đơn giản), vẫn kiểm tra class_id
         if not session.course_id and not session.class_id:
             return True
 

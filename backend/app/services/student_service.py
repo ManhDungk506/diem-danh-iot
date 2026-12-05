@@ -29,6 +29,24 @@ class StudentService:
         self.embedder = embedder or FaceEmbedder()
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
+    @staticmethod
+    def serialize_student(s: Student, include_face_profile: bool = False) -> Dict[str, Any]:
+        data = {
+            "id": s.id,
+            "mssv": s.mssv,
+            "full_name": s.full_name,
+            "email": s.email,
+            "class_id": s.class_id,
+            "class_code": s.student_class.class_code if s.student_class else None,
+            "class_name": s.student_class.class_name if s.student_class else None,
+            "status": s.status,
+            "created_at": s.created_at,
+            "has_face_registered": s.face_profile is not None and s.face_profile.registration_status == "active",
+        }
+        if include_face_profile:
+            data["face_profile"] = s.face_profile
+        return data
+
     def get_students(
         self,
         skip: int = 0,
@@ -44,21 +62,7 @@ class StudentService:
             query = query.filter(Student.class_id == class_id)
             
         students = query.offset(skip).limit(limit).all()
-        result = []
-        for s in students:
-            result.append({
-                "id": s.id,
-                "mssv": s.mssv,
-                "full_name": s.full_name,
-                "email": s.email,
-                "class_id": s.class_id,
-                "class_code": s.student_class.class_code if s.student_class else None,
-                "class_name": s.student_class.class_name if s.student_class else None,
-                "status": s.status,
-                "created_at": s.created_at,
-                "has_face_registered": s.face_profile is not None and s.face_profile.registration_status == "active"
-            })
-        return result
+        return [self.serialize_student(s) for s in students]
 
     def get_student_by_id(self, student_id: int) -> Optional[Student]:
         return self.db.query(Student).filter(Student.id == student_id).first()
@@ -73,6 +77,13 @@ class StudentService:
                 status_code=400,
                 error_code="MSSV_EXISTS",
                 message=f"MSSV {student_in.mssv} đã tồn tại trong hệ thống."
+            )
+        existing_email = self.db.query(Student).filter(Student.email == student_in.email).first()
+        if existing_email:
+            raise AttendanceException(
+                status_code=400,
+                error_code="EMAIL_EXISTS",
+                message=f"Email {student_in.email} đã được sử dụng cho sinh viên khác."
             )
         new_student = Student(
             mssv=student_in.mssv,

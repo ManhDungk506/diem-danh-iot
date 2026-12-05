@@ -1,10 +1,18 @@
-# HƯỚNG DẪN CẤU HÌNH VÀ KHỞI TẠO CƠ SỞ DỮ LIỆU
+# CƠ SỞ DỮ LIỆU CHÍNH THỨC: SQLITE
 
-Hệ thống hỗ trợ cả **MySQL 8.0** (khuyến nghị cho bản nộp đồ án / triển khai thực tế) và **SQLite** (dùng để chạy thử / kiểm thử nhanh ngay trên Windows).
+Hệ thống sử dụng **SQLite** (`backend/attendance.db`) làm cơ sở dữ liệu chính thức. Khi clone dự án sang máy mới, bạn **không cần cài đặt MySQL Server hay Docker** — database sẽ tự động được khởi tạo khi chạy Backend hoặc lệnh `init_db`.
 
 ---
 
-## 1. Cấu trúc 11 bảng dữ liệu chính
+## 1. Cơ chế bảo toàn toàn vẹn dữ liệu trên SQLite
+- **Bật kiểm tra khóa ngoại tự động:** `backend/app/db/database.py` đăng ký sự kiện SQLAlchemy `PRAGMA foreign_keys=ON` trên mọi kết nối SQLite.
+- **Chống điểm danh trùng lặp:** Bảng `attendance_records` có ràng buộc `UNIQUE(session_id, student_id)`.
+- **Bảo toàn dữ liệu khi nâng cấp schema:** `init_db.py` sử dụng hàm `ensure_schema_columns()` chỉ thêm các cột còn thiếu mà không xóa dữ liệu sinh viên hay hồ sơ khuôn mặt cũ.
+- **Không commit dữ liệu thật lên Git:** File `backend/attendance.db`, `*.bak` và ảnh khuôn mặt trong `backend/data/faces/` đều được loại trừ trong `.gitignore`.
+
+---
+
+## 2. Cấu trúc 11 bảng dữ liệu chính
 
 | Bảng | Vai trò |
 |---|---|
@@ -22,50 +30,20 @@ Hệ thống hỗ trợ cả **MySQL 8.0** (khuyến nghị cho bản nộp đ�
 
 ---
 
-## 2. Hướng dẫn cài đặt MySQL 8.0 khi clone dự án sang máy mới
-
-### Cách A: Sử dụng Docker Compose (Nhanh nhất)
-```bash
-docker-compose up -d mysql
+## 3. Khởi tạo lại dữ liệu mẫu (khi cần test sạch trên máy mới)
+```powershell
+cd backend
+.\venv\Scripts\python -m app.db.init_db
 ```
-Docker tự tạo database `attendance_db` và chạy `database/schema.sql` + `database/seed.sql`.
+*(Nếu muốn xóa sạch DB dev cũ để nạp lại từ đầu: xóa `backend/attendance.db` rồi chạy lại `python -m app.db.init_db` hoặc `python scripts/seed_demo_data.py`.)*
 
-### Cách B: Sử dụng MySQL Server / XAMPP / MySQL Workbench
-1. Khởi động dịch vụ **MySQL 8.0** trên máy (cổng `3306`).
-2. Chạy lần lượt 2 file SQL:
-   ```sql
-   SOURCE database/schema.sql;
-   SOURCE database/seed.sql;
-   ```
-   *(Hoặc mở file `database/schema.sql` rồi `database/seed.sql` trong MySQL Workbench và nhấn Execute).*
-3. Sao chép file cấu hình mẫu và trỏ `DATABASE_URL` sang MySQL:
-   ```powershell
-   cd backend
-   copy .env.example .env
-   ```
-   Sửa dòng `DATABASE_URL` trong `backend/.env`:
-   ```env
-   DATABASE_URL=mysql+pymysql://root:MAT_KHAU_CUA_BAN@localhost:3306/attendance_db
-   ```
-4. Chạy lệnh kiểm tra kết nối và khởi tạo bổ sung:
-   ```powershell
-   .\venv\Scripts\python -m app.db.init_db
-   ```
-
----
-
-## 3. Chế độ SQLite (Thử nghiệm nhanh không cần MySQL Server)
-Nếu trong `backend/.env` đặt:
-```env
-DATABASE_URL=sqlite:///./attendance.db
-```
-Backend sẽ tự động tạo file `backend/attendance.db` và nạp đầy đủ 11 bảng cùng dữ liệu mẫu khi chạy `python -m app.db.init_db` hoặc khởi động `uvicorn`.
+*(Ghi chú: các file `database/schema.sql` và `database/seed.sql` được giữ lại làm tài liệu SQL tham khảo cho cấu trúc bảng).*
 
 ---
 
 ## 4. Tài khoản demo (TEST DATA)
 | Tên đăng nhập | Mật khẩu | Vai trò |
 |---|---|---|
-| `admin` | `admin123` | Quản trị viên |
 | `gv_nguyenvanan` | `admin123` | Giảng viên môn IoT |
 | `gv_tranthibinh` | `admin123` | Giảng viên môn AI |
+| `admin` | `admin123` | Quản trị viên |

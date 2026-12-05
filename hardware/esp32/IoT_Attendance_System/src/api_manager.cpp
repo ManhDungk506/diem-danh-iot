@@ -38,7 +38,7 @@ ApiPingResult api_ping_server() {
     }
 
     HTTPClient http;
-    String full_url = String(SERVER_BASE_URL) + API_PING_PATH;
+    String full_url = String(SERVER_BASE_URL) + API_PING_PATH + "?device_code=" + String(DEVICE_CODE);
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.begin(full_url);
 
@@ -138,10 +138,17 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
     // Stream ảnh JPEG theo từng chunk 2KB để không tốn thêm RAM
     size_t sent = 0;
     const size_t chunk_size = 2048;
+    int zero_retries = 0;
     while (sent < jpeg_len) {
         size_t to_send = min(chunk_size, jpeg_len - sent);
         size_t written = client.write(jpeg_buf + sent, to_send);
-        if (written == 0) break;
+        if (written == 0) {
+            zero_retries++;
+            if (zero_retries > 20 || !client.connected()) break;
+            delay(10);
+            continue;
+        }
+        zero_retries = 0;
         sent += written;
     }
     client.print(part_tail);
@@ -172,9 +179,17 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
         if (line == "\r" || line.length() == 0) break;
     }
 
+    // Đọc toàn bộ body phản hồi (an toàn ngay cả khi gói TCP bị chia nhỏ)
     String body = "";
-    while (client.available()) {
-        body += client.readString();
+    unsigned long body_start = millis();
+    while ((client.connected() || client.available()) && (millis() - body_start) < HTTP_TIMEOUT_MS) {
+        if (client.available()) {
+            while (client.available()) {
+                body += (char)client.read();
+            }
+        } else {
+            delay(5);
+        }
     }
     client.stop();
 

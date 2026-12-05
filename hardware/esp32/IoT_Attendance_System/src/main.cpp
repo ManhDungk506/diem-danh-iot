@@ -12,6 +12,11 @@ static String active_session_code = "";
 static String pending_write_mssv = "";
 static unsigned long last_ping_ms = 0;
 
+// Chống quẹt lặp / giữ thẻ lâu trên đầu đọc RC522
+static String last_scanned_uid = "";
+static unsigned long last_scanned_ms = 0;
+static const unsigned long CARD_COOLDOWN_MS = 6000;
+
 // Xử lý lệnh từ Serial Monitor (Ví dụ: WRITE:22123456 hoặc PING)
 static void handle_serial_commands() {
     if (!Serial.available()) return;
@@ -185,6 +190,15 @@ void loop() {
         return;
     }
 
+    // Chống tạo request lặp khi giữ thẻ lâu hoặc quẹt liên tiếp trong 6 giây
+    if (card.uid == last_scanned_uid && (millis() - last_scanned_ms) < CARD_COOLDOWN_MS) {
+        Serial.printf("[MAIN] Bo qua quet lap cung the UID=%s trong thoi gian cho.\n", card.uid.c_str());
+        delay(200);
+        return;
+    }
+    last_scanned_uid = card.uid;
+    last_scanned_ms = millis();
+
     Serial.printf("[MAIN] Quet the thanh cong! UID=%s | MSSV=%s\n",
                   card.uid.c_str(), card.mssv.c_str());
 
@@ -212,8 +226,10 @@ void loop() {
         tft_show_success(api_res.mssv, api_res.student_name, api_res.score);
     } else if (api_res.status == "already_attended") {
         tft_show_already_attended(api_res.mssv, api_res.student_name);
-    } else if (api_res.status == "invalid_student" || api_res.status == "student_inactive") {
+    } else if (api_res.status == "invalid_student" || api_res.status == "student_inactive" || api_res.status == "not_in_class") {
         tft_show_failed("THE KHONG HOP LE", api_res.mssv, api_res.message);
+    } else if (api_res.status == "ambiguous_session" || api_res.status == "session_closed") {
+        tft_show_failed("LOI BUOI HOC", api_res.mssv, api_res.message);
     } else if (api_res.status == "face_mismatch" || api_res.status == "uncertain") {
         tft_show_failed("SAI KHUON MAT", api_res.mssv, api_res.message);
     } else if (api_res.status == "no_face" || api_res.status == "multiple_faces" || api_res.status == "low_quality") {

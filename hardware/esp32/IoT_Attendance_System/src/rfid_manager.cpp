@@ -104,6 +104,12 @@ bool rfid_write_mssv(const String& mssv, String& out_error) {
         return false;
     }
 
+    // Bảo vệ an toàn: tuyệt đối không ghi đè Block 0 (Manufacturer) hoặc Sector Trailer (3, 7, 11...)
+    if (MSSV_BLOCK_ADDR == 0 || ((MSSV_BLOCK_ADDR + 1) % 4 == 0)) {
+        out_error = "Block muc tieu khong an toan (Sector Trailer), tu choi ghi!";
+        return false;
+    }
+
     String clean = mssv;
     clean.trim();
     if (clean.length() < 4 || clean.length() > 16) {

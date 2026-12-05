@@ -1,12 +1,12 @@
 import logging
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session
 from app.core.config import settings
 from app.db.base import Base
 
 logger = logging.getLogger(__name__)
 
-# Kết nối cơ sở dữ liệu với cơ chế dự phòng linh hoạt
+# Cấu hình cơ sở dữ liệu chính thức: SQLite (không yêu cầu cài đặt MySQL hay Docker)
 db_url = settings.DATABASE_URL
 connect_args = {}
 
@@ -15,7 +15,6 @@ if db_url.startswith("sqlite"):
 
 try:
     engine = create_engine(db_url, connect_args=connect_args, pool_pre_ping=True)
-    # Thử kết nối kiểm tra
     with engine.connect() as conn:
         logger.info(f"Connected to database successfully: {db_url.split('@')[-1] if '@' in db_url else db_url}")
 except Exception as e:
@@ -24,7 +23,19 @@ except Exception as e:
     connect_args = {"check_same_thread": False}
     engine = create_engine(db_url, connect_args=connect_args)
 
+
+def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
+    """Bật kiểm tra ràng buộc khóa ngoại (PRAGMA foreign_keys = ON) cho mọi kết nối SQLite."""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
+if db_url.startswith("sqlite"):
+    event.listen(engine, "connect", _enable_sqlite_foreign_keys)
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
 
 def get_db():
     """Dependency cung cấp DB session cho từng request và bảo đảm giải phóng."""

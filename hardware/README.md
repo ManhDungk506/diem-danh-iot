@@ -1,23 +1,25 @@
-# TÍCH HỢP PHẦN CỨNG IOT (HARDWARE INTEGRATION)
+# PHẦN CỨNG IOT (ESP32-S3-N16R8 + OV3660 + RC522 + ST7789)
 
-Thư mục này chứa toàn bộ tài liệu thiết kế, sơ đồ kết nối chân (pinout wiring) và mã nguồn firmware phục vụ giai đoạn mở rộng sang thiết bị vật lý thật (Giai đoạn 2).
+Thư mục này chứa sơ đồ nối dây, hướng dẫn từng bước và project PlatformIO chính thức cho thiết bị điểm danh phần cứng.
 
 ---
 
 ## 1. Cấu trúc thư mục phần cứng
 ```text
 hardware/
-├── README.md              # Giới thiệu tổng quan và lộ trình phần cứng
-├── wiring.md              # Sơ đồ kết nối chân chi tiết (BOM & Pinout)
+├── README.md                          # Tổng quan phần cứng
+├── wiring.md                          # Sơ đồ nối chân chi tiết ESP32-S3 + OV3660 + RC522 + ST7789
 └── esp32/
-    ├── README.md          # Hướng dẫn nạp code ESP32 qua Arduino IDE
-    └── firmware/
-        └── main.ino       # Mã nguồn C++ hoàn chỉnh cho vi điều khiển ESP32
+    ├── README.md                      # Hướng dẫn build, nạp code & test 5 bước trên VS Code + PlatformIO
+    ├── IoT_Attendance_System/         # PROJECT PLATFORMIO CHÍNH THỨC
+    │   ├── platformio.ini             # Cấu hình ESP32-S3-N16R8 (16MB Flash + 8MB OPI PSRAM)
+    │   ├── include/                   # config.h, pin_config.h, *_manager.h
+    │   └── src/                       # main.cpp, wifi/tft/rfid/camera/api_manager.cpp
+    └── firmware/main.ino              # (Bản tham khảo cũ, không dùng cho bản ESP32-S3 chính thức)
 ```
 
 ---
 
 ## 2. Nguyên tắc kiến trúc phần cứng - phần mềm
-- **Tách biệt nghiệp vụ (Separation of Concerns):** ESP32 đóng vai trò là thiết bị đầu cuối thu thập (edge device), hiển thị trạng thái màn hình LCD, phát tín hiệu đèn LED và còi Buzzer.
-- **AI chạy tại Máy chủ / Laptop:** Mô hình AI (YuNet và SFace) chạy hoàn toàn trên laptop hoặc máy chủ FastAPI, **không** ép buộc vi điều khiển ESP32 phải chạy mạng nơ-ron nặng nề.
-- **Giao thức chuẩn HTTP JSON:** ESP32 và Web Frontend dùng chung 100% chuẩn API của Backend (`/api/v1/attendance/...`). Do đó khi chuyển từ mô phỏng sang phần cứng thật, backend không cần phải viết lại.
+- **ESP32-S3-N16R8** đóng vai trò thiết bị biên: đọc MSSV từ **RC522** (Block 4 thẻ MIFARE Classic 1K), chụp ảnh JPEG VGA (640×480) bằng **OV3660** lưu trong Octal PSRAM, gửi HTTP `multipart/form-data` lên FastAPI và hiển thị 6 trạng thái lên **ST7789 1.54" 240×240**.
+- **AI YuNet + SFace** chạy hoàn toàn trên Backend FastAPI (laptop/server), không chạy trên ESP32-S3.
