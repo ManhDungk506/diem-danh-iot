@@ -1,0 +1,41 @@
+import api from './api';
+
+export const studentService = {
+  getStudents(params = {}) {
+    return api.get('/students', { params });
+  },
+
+  getStudent(id) {
+    return api.get(`/students/${id}`);
+  },
+
+  createStudent(data) {
+    return api.post('/students', data);
+  },
+
+  updateStudent(id, data) {
+    return api.put(`/students/${id}`, data);
+  },
+
+  deleteStudent(id) {
+    return api.delete(`/students/${id}`);
+  },
+
+  registerFaceUpload(studentId, file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post(`/students/${studentId}/face-profile`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+
+  registerFaceBase64(studentId, imageBase64) {
+    return api.post(`/students/${studentId}/face-profile/base64`, {
+      image_base64: imageBase64,
+    });
+  },
+
+  getFaceStatus(studentId) {
+    return api.get(`/students/${studentId}/face-profile/status`);
+  },
+};

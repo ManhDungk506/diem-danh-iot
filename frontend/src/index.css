@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  }
+}
+
+/* Kiểu dáng màn hình LCD 16x2 / 20x4 cổ điển */
+.lcd-screen {
+  background-color: #78ab26;
+  color: #122b04;
+  font-family: 'Courier New', Courier, monospace;
+  letter-spacing: 1px;
+  text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.2);
+  border: 4px solid #334155;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.lcd-screen-dark {
+  background-color: #0f172a;
+  color: #38bdf8;
+  font-family: 'Courier New', Courier, monospace;
+  letter-spacing: 1.5px;
+  border: 4px solid #1e293b;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+/* Hiệu ứng đèn LED */
+.led-glow-green {
+  background-color: #22c55e;
+  box-shadow: 0 0 15px #22c55e, 0 0 30px #22c55e;
+}
+
+.led-glow-red {
+  background-color: #ef4444;
+  box-shadow: 0 0 15px #ef4444, 0 0 30px #ef4444;
+}
+
+.led-glow-yellow {
+  background-color: #eab308;
+  box-shadow: 0 0 15px #eab308, 0 0 30px #eab308;
+}
+
+.led-off {
+  background-color: #64748b;
+  opacity: 0.4;
+}
