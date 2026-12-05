@@ -7,6 +7,7 @@ class Enrollment(Base):
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.id", ondelete="CASCADE"), nullable=True)
     class_id = Column(Integer, ForeignKey("classes.id", ondelete="CASCADE"), nullable=True)
     subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
@@ -17,5 +18,6 @@ class Enrollment(Base):
     
     # Quan hệ
     student = relationship("Student")
+    course = relationship("Course", back_populates="enrollments")
     class_obj = relationship("ClassModel")
     subject = relationship("Subject")

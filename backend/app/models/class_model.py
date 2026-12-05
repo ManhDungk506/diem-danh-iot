@@ -14,4 +14,5 @@ class ClassModel(Base):
     
     # Quan hệ
     students = relationship("Student", back_populates="student_class")
+    courses = relationship("Course", back_populates="class_obj")
     sessions = relationship("AttendanceSession", back_populates="class_obj")

@@ -21,42 +21,45 @@ ON DUPLICATE KEY UPDATE class_name=VALUES(class_name);
 
 -- 3. DANH SÁCH MÔN HỌC
 INSERT INTO subjects (id, subject_code, subject_name, description) VALUES
-(1, 'IOT101', 'Lập trình ứng dụng IoT và Hệ thống nhúng', 'Môn học chuyên sâu về cảm biến, vi điều khiển ESP32 và giao thức IoT'),
+(1, 'IOT101', 'Lập trình ứng dụng IoT và Hệ thống nhúng', 'Môn học chuyên sâu về cảm biến, vi điều khiển ESP32-S3 và giao thức IoT'),
 (2, 'AI202', 'Thị giác máy tính và Trí tuệ nhân tạo', 'Ứng dụng xử lý ảnh và mạng nơ-ron nhận diện khuôn mặt'),
 (3, 'CS303', 'Hệ quản trị Cơ sở dữ liệu phân tán', 'Thiết kế cơ sở dữ liệu MySQL, tối ưu truy vấn và transaction')
 ON DUPLICATE KEY UPDATE subject_name=VALUES(subject_name);
 
--- 4. DANH SÁCH SINH VIÊN (Dữ liệu thử nghiệm)
+-- 4. LỚP HỌC PHẦN (COURSES)
+INSERT INTO courses (id, course_code, course_name, subject_id, class_id, lecturer_id, semester, status) VALUES
+(1, 'IOT101-N01', 'Internet of Things - Nhóm 01', 1, 1, 2, 'HK1 2026-2027', 'active'),
+(2, 'AI202-N01', 'Thị giác máy tính - Nhóm 01', 2, 1, 3, 'HK1 2026-2027', 'active')
+ON DUPLICATE KEY UPDATE course_name=VALUES(course_name);
+
+-- 5. DANH SÁCH SINH VIÊN (5 sinh viên demo)
 INSERT INTO students (id, mssv, full_name, email, class_id, status) VALUES
 (1, '22123456', 'Nguyễn Hoàng Long', 'long.nh22123456@st.university.edu.vn', 1, 'active'),
 (2, '22123457', 'Lê Thị Mai Anh', 'anh.ltm22123457@st.university.edu.vn', 1, 'active'),
 (3, '22123458', 'Trần Đình Trọng', 'trong.td22123458@st.university.edu.vn', 1, 'active'),
 (4, '22123459', 'Phạm Minh Đức', 'duc.pm22123459@st.university.edu.vn', 3, 'active'),
-(5, '22123460', 'Vũ Quỳnh Nga', 'nga.vq22123460@st.university.edu.vn', 3, 'active'),
-(6, '22123461', 'Đỗ Gia Huy', 'huy.dg22123461@st.university.edu.vn', 2, 'suspended')
+(5, '22123460', 'Vũ Quỳnh Nga', 'nga.vq22123460@st.university.edu.vn', 3, 'active')
 ON DUPLICATE KEY UPDATE full_name=VALUES(full_name);
 
--- 5. ĐĂNG KÝ HỌC PHẦN (ENROLLMENTS)
-INSERT INTO enrollments (student_id, class_id, subject_id) VALUES
-(1, 1, 1),
-(2, 1, 1),
-(3, 1, 1),
-(4, 3, 1),
-(5, 3, 1),
-(1, 1, 2),
-(2, 1, 2)
-ON DUPLICATE KEY UPDATE created_at=CURRENT_TIMESTAMP;
-
--- 6. BUỔI HỌC DEMO (ATTENDANCE SESSIONS)
--- Buổi học đang mở (active) của môn IOT101
-INSERT INTO attendance_sessions (id, session_code, class_id, subject_id, lecturer_id, start_time, end_time, status) VALUES
-(1, 'SES_IOT101_B1', 1, 1, 2, '2026-10-19 07:00:00', '2026-10-19 23:59:59', 'active'),
-(2, 'SES_AI202_B1', 1, 2, 3, '2026-10-18 08:00:00', '2026-10-18 11:30:00', 'closed'),
-(3, 'SES_IOT101_B2', 3, 1, 2, '2026-10-20 13:00:00', '2026-10-20 17:00:00', 'pending')
-ON DUPLICATE KEY UPDATE status=VALUES(status);
+-- 6. ĐĂNG KÝ HỌC PHẦN (ENROLLMENTS)
+INSERT INTO enrollments (student_id, course_id, class_id, subject_id) VALUES
+(1, 1, 1, 1),
+(2, 1, 1, 1),
+(3, 1, 1, 1),
+(4, 1, 3, 1),
+(5, 1, 3, 1),
+(1, 2, 1, 2),
+(2, 2, 1, 2)
+ON DUPLICATE KEY UPDATE course_id=VALUES(course_id);
 
 -- 7. THIẾT BỊ MÔ PHỎNG & PHẦN CỨNG IOT (DEVICES)
-INSERT INTO devices (id, device_code, device_name, device_type, status) VALUES
-(1, 'DEV_WEBCAM_01', 'Trạm điểm danh Laptop Webcam 01', 'simulated_webcam', 'online'),
-(2, 'DEV_ESP32_LAB302', 'Thiết bị Điểm danh ESP32 Phòng Lab 302', 'esp32_hardware', 'offline')
+INSERT INTO devices (id, device_code, device_name, device_type, status, current_session_id) VALUES
+(1, 'DEV_WEBCAM_01', 'Trạm điểm danh Laptop Webcam 01', 'simulated_webcam', 'online', 1),
+(2, 'DEV_ESP32_S3', 'Trạm điểm danh ESP32-S3-N16R8 (RC522 + OV3660)', 'esp32_hardware', 'offline', 1)
 ON DUPLICATE KEY UPDATE device_name=VALUES(device_name);
+
+-- 8. BUỔI HỌC DEMO (ATTENDANCE SESSIONS)
+INSERT INTO attendance_sessions (id, session_code, course_id, class_id, subject_id, lecturer_id, device_id, start_time, end_time, late_after_minutes, status) VALUES
+(1, 'SES_IOT101_B1', 1, 1, 1, 2, 2, NOW() - INTERVAL 10 MINUTE, NOW() + INTERVAL 4 HOUR, 15, 'active'),
+(2, 'SES_AI202_B1', 2, 1, 2, 3, NULL, NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 21 HOUR, 15, 'closed')
+ON DUPLICATE KEY UPDATE status=VALUES(status);

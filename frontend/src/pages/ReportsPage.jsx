@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { FileText, Download, Filter, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Download, Filter, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
 import { attendanceService } from '../services/attendanceService';
 import { sessionService } from '../services/sessionService';
 import { reportService } from '../services/reportService';
@@ -7,24 +7,41 @@ import { reportService } from '../services/reportService';
 export default function ReportsPage() {
   const [records, setRecords] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [classes, setClasses] = useState([]);
+
+  const [selectedSubject, setSelectedSubject] = useState('');
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
   const [selectedSession, setSelectedSession] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('');
   const [loading, setLoading] = useState(true);
 
   const fetchFilters = async () => {
     try {
-      const res = await sessionService.getSessions();
-      setSessions(res.data);
+      const [resSes, resSub, resCls] = await Promise.all([
+        sessionService.getSessions(),
+        sessionService.getSubjects(),
+        sessionService.getClasses(),
+      ]);
+      setSessions(resSes.data);
+      setSubjects(resSub.data);
+      setClasses(resCls.data);
     } catch (err) {
-      console.error('Lỗi tải danh sách buổi học:', err);
+      console.error('Lỗi tải danh mục lọc:', err);
     }
   };
 
-  const fetchRecords = async () => {
+  const fetchRecords = useCallback(async () => {
     try {
       setLoading(true);
       const res = await attendanceService.getRecords({
         session_id: selectedSession || undefined,
-        limit: 200
+        subject_id: selectedSubject || undefined,
+        class_id: selectedClass || undefined,
+        attendance_date: selectedDate || undefined,
+        status: selectedStatus || undefined,
+        limit: 200,
       });
       setRecords(res.data);
     } catch (err) {
@@ -32,7 +49,7 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedSession, selectedSubject, selectedClass, selectedDate, selectedStatus]);
 
   useEffect(() => {
     fetchFilters();
@@ -40,10 +57,15 @@ export default function ReportsPage() {
 
   useEffect(() => {
     fetchRecords();
-  }, [selectedSession]);
+  }, [fetchRecords]);
 
   const handleExportCSV = () => {
-    const url = reportService.getExportUrl(selectedSession);
+    const url = reportService.getExportUrl({
+      session_id: selectedSession,
+      subject_id: selectedSubject,
+      class_id: selectedClass,
+      attendance_date: selectedDate,
+    });
     window.open(url, '_blank');
   };
 
@@ -54,7 +76,7 @@ export default function ReportsPage() {
         <div>
           <h2 className="text-2xl font-bold text-slate-800">Lịch Sử Điểm Danh & Báo Cáo</h2>
           <p className="text-sm text-slate-500 mt-1">
-            Tra cứu kết quả điểm danh, độ tin cậy AI và trích xuất báo cáo Excel (CSV).
+            Lọc theo môn học, lớp, ngày học, buổi học và xuất báo cáo CSV (Excel).
           </p>
         </div>
         <button
@@ -65,29 +87,68 @@ export default function ReportsPage() {
         </button>
       </div>
 
-      {/* Bộ lọc */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Filter className="w-4 h-4 text-slate-400" />
-          <span className="text-xs font-semibold text-slate-700">Lọc theo buổi học:</span>
+      {/* Bộ lọc đa tiêu chí */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+            <Filter className="w-4 h-4 text-blue-600" />
+            <span>Bộ lọc lịch sử điểm danh</span>
+          </div>
+          <button
+            onClick={fetchRecords}
+            className="text-xs text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-1"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Làm mới dữ liệu
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <select
+            value={selectedSubject}
+            onChange={(e) => setSelectedSubject(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700"
+          >
+            <option value="">-- Tất cả môn học --</option>
+            {subjects.map((s) => <option key={s.id} value={s.id}>{s.subject_code} - {s.subject_name}</option>)}
+          </select>
+
+          <select
+            value={selectedClass}
+            onChange={(e) => setSelectedClass(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700"
+          >
+            <option value="">-- Tất cả lớp --</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.class_code} - {c.class_name}</option>)}
+          </select>
+
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700"
+          />
+
           <select
             value={selectedSession}
             onChange={(e) => setSelectedSession(e.target.value)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700"
           >
-            <option value="">-- Tất cả các buổi học --</option>
+            <option value="">-- Tất cả buổi học --</option>
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>[{s.session_code}] {s.subject_name}</option>
             ))}
           </select>
-        </div>
 
-        <button
-          onClick={fetchRecords}
-          className="text-xs text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-1"
-        >
-          <RefreshCw className="w-3.5 h-3.5" /> Làm mới dữ liệu
-        </button>
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700"
+          >
+            <option value="">-- Mọi trạng thái --</option>
+            <option value="present">Đúng giờ (Có mặt)</option>
+            <option value="late">Đi muộn</option>
+          </select>
+        </div>
       </div>
 
       {/* Bảng kết quả điểm danh */}
@@ -121,9 +182,15 @@ export default function ReportsPage() {
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{r.mssv}</td>
                     <td className="py-3.5 px-4 font-semibold text-slate-800">{r.student_name}</td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 className="w-3 h-3" /> Có mặt
-                      </span>
+                      {r.status === 'late' ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-amber-50 text-amber-700 border border-amber-200">
+                          <Clock className="w-3 h-3" /> Đi muộn
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <CheckCircle2 className="w-3 h-3" /> Có mặt
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600">
                       {r.verification_method}

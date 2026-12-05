@@ -1,30 +1,35 @@
 import React, { useState, useEffect } from 'react';
-import { Cpu, Wifi, Radio, Volume2, Play, RefreshCw, Send, CheckCircle2 } from 'lucide-react';
+import { Cpu, Wifi, RefreshCw, CheckCircle2, Link2 } from 'lucide-react';
 import { deviceService } from '../services/deviceService';
+import { sessionService } from '../services/sessionService';
 import { useBuzzer } from '../hooks/useBuzzer';
 import LCDSimulator from '../components/LCDSimulator';
 
 export default function DeviceSimulatorPage() {
   const [devices, setDevices] = useState([]);
+  const [activeSessions, setActiveSessions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [heartbeatStatus, setHeartbeatStatus] = useState(null);
+  const [statusMessage, setStatusMessage] = useState(null);
   const { playSuccessBeep, playErrorBeep } = useBuzzer();
 
-  // Trạng thái LCD mô phỏng thử nghiệm
   const [customLcd, setCustomLcd] = useState({
-    lcd_line1: '-- ESP32 IOT LAB --',
-    lcd_line2: 'IP: 192.168.1.105',
+    lcd_line1: '-- ESP32-S3 IOT --',
+    lcd_line2: 'ST7789 + RC522',
     lcd_line3: 'TRANG THAI: ONLINE',
     lcd_line4: 'SAN SANG QUET THE',
     led_color: 'green',
-    buzzer_action: 'none'
+    buzzer_action: 'none',
   });
 
-  const fetchDevices = async () => {
+  const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await deviceService.getDevices();
-      setDevices(res.data);
+      const [resDev, resSes] = await Promise.all([
+        deviceService.getDevices(),
+        sessionService.getSessions({ status: 'active' }),
+      ]);
+      setDevices(resDev.data);
+      setActiveSessions(resSes.data);
     } catch (err) {
       console.error('Lỗi tải thiết bị:', err);
     } finally {
@@ -33,16 +38,30 @@ export default function DeviceSimulatorPage() {
   };
 
   useEffect(() => {
-    fetchDevices();
+    fetchData();
   }, []);
+
+  const handleAssignSession = async (deviceId, sessionId) => {
+    try {
+      const res = await deviceService.assignSession(deviceId, sessionId || null);
+      setStatusMessage(
+        res.data.current_session_code
+          ? `Đã gắn thiết bị ${res.data.device_code} vào buổi học ${res.data.current_session_code}`
+          : `Đã gỡ buổi học khỏi thiết bị ${res.data.device_code}`
+      );
+      fetchData();
+    } catch (err) {
+      setStatusMessage(err.response?.data?.detail?.message || 'Không thể gắn buổi học.');
+    }
+  };
 
   const handleSendHeartbeat = async (deviceCode) => {
     try {
-      const res = await deviceService.sendHeartbeat(deviceCode);
-      setHeartbeatStatus(`Đã gửi heartbeat cho ${deviceCode}: OK lúc ${new Date().toLocaleTimeString()}`);
-      fetchDevices();
+      await deviceService.sendHeartbeat(deviceCode);
+      setStatusMessage(`Đã gửi heartbeat cho ${deviceCode}: OK lúc ${new Date().toLocaleTimeString('vi-VN')}`);
+      fetchData();
     } catch (err) {
-      setHeartbeatStatus(`Gửi heartbeat thất bại: ${err.message}`);
+      setStatusMessage(`Gửi heartbeat thất bại: ${err.message}`);
     }
   };
 
@@ -53,7 +72,7 @@ export default function DeviceSimulatorPage() {
       lcd_line3: 'STATUS: SUCCESS',
       lcd_line4: 'LED: GREEN | BEEP',
       led_color: 'green',
-      buzzer_action: 'short_beep'
+      buzzer_action: 'short_beep',
     });
     playSuccessBeep();
   };
@@ -65,7 +84,7 @@ export default function DeviceSimulatorPage() {
       lcd_line3: 'STATUS: FAILED',
       lcd_line4: 'FACE MISMATCH',
       led_color: 'red',
-      buzzer_action: 'error_beep'
+      buzzer_action: 'error_beep',
     });
     playErrorBeep();
   };
@@ -77,7 +96,7 @@ export default function DeviceSimulatorPage() {
       lcd_line3: 'ALREADY ATTENDED',
       lcd_line4: 'WARNING TRUNG LAP',
       led_color: 'yellow',
-      buzzer_action: 'error_beep'
+      buzzer_action: 'error_beep',
     });
     playErrorBeep();
   };
@@ -85,9 +104,9 @@ export default function DeviceSimulatorPage() {
   return (
     <div className="space-y-8 max-w-5xl">
       <div>
-        <h2 className="text-2xl font-bold text-slate-800">Mô Phỏng & Kiểm Thử Thiết Bị IoT (Hardware Playground)</h2>
+        <h2 className="text-2xl font-bold text-slate-800">Quản Lý Thiết Bị IoT & Mô Phỏng (ESP32-S3)</h2>
         <p className="text-sm text-slate-500 mt-1">
-          Môi trường mô phỏng màn hình LCD 20x4, LED trạng thái và còi Buzzer chuẩn bị kết nối ESP32.
+          Gắn cứng mỗi thiết bị ESP32-S3 vào đúng buổi học đang mở để tránh nhầm lẫn khi có nhiều lớp học song song.
         </p>
       </div>
 
@@ -96,69 +115,86 @@ export default function DeviceSimulatorPage() {
         <div className="space-y-4">
           <LCDSimulator lcdState={customLcd} />
 
-          {/* Nút mô phỏng các trạng thái thiết bị */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
             <h4 className="font-bold text-xs text-slate-700 uppercase tracking-wider">Kích hoạt kịch bản thử nghiệm:</h4>
             <div className="grid grid-cols-3 gap-2">
               <button
                 onClick={simulateSuccess}
-                className="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-200 transition-all text-center"
+                className="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-200 text-center"
               >
-                Kịch bản Thành Công (Green LED + Beep)
+                Thành Công (Green LED)
               </button>
               <button
                 onClick={simulateFailure}
-                className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold text-xs border border-rose-200 transition-all text-center"
+                className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold text-xs border border-rose-200 text-center"
               >
-                Kịch bản Lỗi Sai Mặt (Red LED + Double Beep)
+                Sai Khuôn Mặt (Red LED)
               </button>
               <button
                 onClick={simulateDuplicate}
-                className="py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-200 transition-all text-center"
+                className="py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-200 text-center"
               >
-                Kịch bản Trùng Lặp (Yellow LED)
+                Trùng Lặp (Yellow LED)
               </button>
             </div>
           </div>
         </div>
 
-        {/* Danh sách thiết bị IoT đã đăng ký */}
+        {/* Danh sách thiết bị IoT & Gắn buổi học */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <Cpu className="w-5 h-5 text-blue-600" />
-              <h3 className="font-bold text-slate-800 text-sm">Danh Sách Trạm & Thiết Bị Điểm Danh</h3>
+              <h3 className="font-bold text-slate-800 text-sm">Danh Sách Thiết Bị & Gán Buổi Học</h3>
             </div>
-            <button onClick={fetchDevices} className="text-slate-400 hover:text-slate-600">
-              <RefreshCw className="w-4 h-4" />
+            <button onClick={fetchData} className="text-slate-400 hover:text-slate-600">
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
-          {heartbeatStatus && (
+          {statusMessage && (
             <div className="p-3 rounded-xl bg-blue-50 text-blue-800 text-xs flex items-center gap-2 border border-blue-200">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-blue-600" />
-              <span>{heartbeatStatus}</span>
+              <span>{statusMessage}</span>
             </div>
           )}
 
           <div className="divide-y divide-slate-100 text-xs">
             {devices.map((dev) => (
-              <div key={dev.id} className="py-3.5 flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold font-mono text-slate-900">{dev.device_code}</span>
-                    <span className={`w-2 h-2 rounded-full ${dev.status === 'online' ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+              <div key={dev.id} className="py-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold font-mono text-slate-900">{dev.device_code}</span>
+                      <span className={`w-2 h-2 rounded-full ${dev.status === 'online' ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                    </div>
+                    <div className="text-slate-500 mt-0.5">{dev.device_name}</div>
                   </div>
-                  <div className="text-slate-500 mt-0.5">{dev.device_name}</div>
-                  <div className="text-[10px] text-slate-400 font-mono mt-0.5">Loại: {dev.device_type}</div>
+
+                  <button
+                    onClick={() => handleSendHeartbeat(dev.device_code)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-medium text-xs border border-slate-200 flex items-center gap-1"
+                  >
+                    <Wifi className="w-3.5 h-3.5" /> Heartbeat
+                  </button>
                 </div>
 
-                <button
-                  onClick={() => handleSendHeartbeat(dev.device_code)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-medium text-xs border border-slate-200 flex items-center gap-1 transition-colors"
-                >
-                  <Wifi className="w-3.5 h-3.5" /> Gửi Heartbeat
-                </button>
+                <div className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                  <Link2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="text-[11px] font-semibold text-slate-600 shrink-0">Buổi đang gắn:</span>
+                  <select
+                    value={dev.current_session_id || ''}
+                    onChange={(e) => handleAssignSession(dev.id, e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 font-medium"
+                  >
+                    <option value="">-- Tự động (nếu chỉ 1 buổi mở) --</option>
+                    {activeSessions.map((ses) => (
+                      <option key={ses.id} value={ses.id}>
+                        [{ses.session_code}] {ses.subject_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             ))}
           </div>

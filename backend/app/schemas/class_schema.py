@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 
 class ClassBase(BaseModel):
@@ -31,3 +31,30 @@ class SubjectResponse(SubjectBase):
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class CourseBase(BaseModel):
+    course_code: str
+    course_name: str
+    subject_id: int
+    class_id: Optional[int] = None
+    lecturer_id: Optional[int] = None
+    semester: str = "HK1 2026-2027"
+    status: str = "active"
+
+class CourseCreate(CourseBase):
+    pass
+
+class CourseResponse(CourseBase):
+    id: int
+    subject_code: Optional[str] = None
+    subject_name: Optional[str] = None
+    class_code: Optional[str] = None
+    class_name: Optional[str] = None
+    lecturer_name: Optional[str] = None
+    enrolled_count: int = 0
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class CourseEnrollRequest(BaseModel):
+    student_ids: List[int]

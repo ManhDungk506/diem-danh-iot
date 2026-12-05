@@ -12,4 +12,5 @@ class Subject(Base):
     created_at = Column(DateTime, server_default=func.now())
     
     # Quan hệ
+    courses = relationship("Course", back_populates="subject")
     sessions = relationship("AttendanceSession", back_populates="subject")

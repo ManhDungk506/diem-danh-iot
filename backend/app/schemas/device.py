@@ -11,8 +11,13 @@ class DeviceBase(BaseModel):
 class DeviceCreate(DeviceBase):
     pass
 
+class DeviceAssignSessionRequest(BaseModel):
+    session_id: Optional[int] = None
+
 class DeviceResponse(DeviceBase):
     id: int
+    current_session_id: Optional[int] = None
+    current_session_code: Optional[str] = None
     last_seen_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
 
@@ -21,6 +26,7 @@ class DeviceResponse(DeviceBase):
 class AttendanceSummaryReport(BaseModel):
     total_students: int
     total_classes: int
+    total_courses: int = 0
     total_sessions: int
     total_attendances_today: int
     attendance_rate: float

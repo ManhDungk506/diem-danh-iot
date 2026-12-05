@@ -9,9 +9,9 @@ Hệ thống hỗ trợ điểm danh tự động kết hợp **xác thực th�
 
 > **Trạng thái kiểm chứng tính đến hiện tại:**
 > - **Firmware ESP32-S3 (PlatformIO):** Đã biên dịch thành công (**build SUCCESS** ra `firmware.bin` cho cấu hình `esp32-s3-devkitc-1` 16MB Flash + OPI PSRAM).
-> - **Backend FastAPI & AI:** Đã kiểm thử tự động đạt **19/19 unit test PASSED** (`pytest -v`), bao gồm xác thực JWT, chuẩn hóa QR, kiểm tra chất lượng ảnh, Cosine Similarity, chống điểm danh trùng ở mức DB transaction và API multipart cho ESP32-S3.
-> - **Frontend React + Vite:** Đã build production (`npm run build`) thành công và chạy kiểm thử luồng mô phỏng webcam laptop.
-> - **Phần cứng thật (ESP32-S3-N16R8, OV3660, RC522, ST7789):** **Chưa kiểm thử trên phần cứng thật** (chỉ mới hoàn thiện mã nguồn firmware, sơ đồ nối dây và biên dịch kiểm tra trước khi đấu nối thực tế).
+> - **Backend FastAPI & AI:** Đã kiểm thử tự động đạt **21/21 unit test PASSED** (`pytest -v`), bao gồm xác thực JWT, chuẩn hóa QR, kiểm tra chất lượng ảnh, Cosine Similarity, chống điểm danh trùng ở mức DB transaction, API multipart cho ESP32-S3, và quy trình tổng hợp buổi học 5 sinh viên (đúng giờ / đi muộn / chưa điểm danh / vắng mặt khi đóng buổi + chống nhầm buổi khi gắn thiết bị).
+> - **Frontend React + Vite:** Đã build production (`npm run build`) thành công với giao diện Giảng viên (Dashboard tổng quan buổi học, bộ lọc môn/lớp/ngày/buổi, quản lý học phần, gắn thiết bị IoT và xuất CSV).
+> - **Phần cứng thật (ESP32-S3-N16R8, OV3660, RC522, ST7789) & MySQL Server cục bộ:** **Chưa kiểm thử trên phần cứng thật**; trên máy hiện tại đang chạy **SQLite** (`backend/attendance.db`) làm môi trường dev/test vì dịch vụ MySQL chưa được bật (đã chuẩn bị sẵn `database/schema.sql`, `database/seed.sql` và `docker-compose.yml` cho MySQL 8.0).
 
 ---
 
@@ -71,14 +71,14 @@ HeThongDiemDanhIot/
 │   ├── app/
 │   │   ├── main.py                      # Entrypoint FastAPI & nạp sẵn AI vào RAM
 │   │   ├── ai/                          # YuNet, SFace, kiểm tra chất lượng ảnh
-│   │   ├── api/v1/                      # Auth, Students, Sessions, Attendance (Web & ESP32), Reports
+│   │   ├── api/v1/                      # Auth, Students, Courses, Sessions, Attendance, Devices, Reports
 │   │   ├── core/                        # Config, Security (Bcrypt, JWT), Exceptions
-│   │   ├── db/                          # Engine, SessionLocal, init_db
+│   │   ├── db/                          # Engine, SessionLocal, init_db (migrate + seed)
 │   │   ├── device/                      # Adapter phần cứng & mô phỏng LCD
-│   │   ├── models/                      # 10 bảng ORM (ràng buộc UNIQUE chống trùng)
+│   │   ├── models/                      # 11 bảng ORM (thêm courses & ràng buộc UNIQUE chống trùng)
 │   │   ├── schemas/                     # Pydantic schemas
-│   │   └── services/                    # Nghiệp vụ điểm danh, khóa tạm 30s khi sai 3 lần
-│   └── tests/                           # 19 unit tests tự động
+│   │   └── services/                    # Nghiệp vụ điểm danh, roster, khóa tạm 30s khi sai 3 lần
+│   └── tests/                           # 21 unit tests tự động
 ├── frontend/                            # Giao diện React + Vite
 ├── database/                            # schema.sql & seed.sql chuẩn MySQL 8
 ├── hardware/
@@ -92,7 +92,16 @@ HeThongDiemDanhIot/
 
 ---
 
-## 5. Hướng dẫn cài đặt và chạy trên Windows
+## 5. Hướng dẫn cài đặt và chạy trên máy mới (sau khi clone GitHub)
+
+### Bước 0: Cấu hình Database (MySQL 8.0 hoặc SQLite)
+- **Dùng MySQL 8.0 (Khuyến nghị):**
+  1. Khởi động MySQL bằng Docker: `docker-compose up -d mysql` *(hoặc mở MySQL Server / Workbench và chạy lần lượt [database/schema.sql](database/schema.sql) rồi [database/seed.sql](database/seed.sql))*.
+  2. Sao chép `backend/.env.example` thành `backend/.env` và cập nhật dòng `DATABASE_URL`:
+     ```env
+     DATABASE_URL=mysql+pymysql://root:MAT_KHAU_CUA_BAN@localhost:3306/attendance_db
+     ```
+- **Dùng SQLite (Chạy thử nhanh không cần cài MySQL):** giữ nguyên `DATABASE_URL=sqlite:///./attendance.db` trong `backend/.env` (chi tiết xem [database/README.md](database/README.md)).
 
 ### Bước 1: Chạy Backend FastAPI
 Mở terminal tại thư mục `backend/`:

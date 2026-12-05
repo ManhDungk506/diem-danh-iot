@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.db.init_db import init_db
 from app.ai.face_detector import FaceDetector
 from app.ai.face_embedder import FaceEmbedder
-from app.api.v1 import auth, students, classes, subjects, sessions, attendance, devices, reports
+from app.api.v1 import auth, students, classes, subjects, courses, sessions, attendance, devices, reports
 
 logging.basicConfig(
     level=logging.INFO,
@@ -64,6 +64,7 @@ app.add_middleware(
 )
 
 # Phục vụ thư mục ảnh tham chiếu có kiểm soát
+os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 app.mount("/data/faces", StaticFiles(directory=settings.UPLOAD_DIR), name="faces")
 
 # Đăng ký các router API v1
@@ -72,6 +73,7 @@ app.include_router(auth.router, prefix=api_prefix)
 app.include_router(students.router, prefix=api_prefix)
 app.include_router(classes.router, prefix=api_prefix)
 app.include_router(subjects.router, prefix=api_prefix)
+app.include_router(courses.router, prefix=api_prefix)
 app.include_router(sessions.router, prefix=api_prefix)
 app.include_router(attendance.router, prefix=api_prefix)
 app.include_router(devices.router, prefix=api_prefix)
