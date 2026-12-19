@@ -14,19 +14,6 @@ export default function LCDSimulator({
 }) {
   const { playSuccessBeep, playErrorBeep } = useBuzzer();
 
-  const getLedClass = (color) => {
-    switch (color) {
-      case 'green':
-        return 'led-glow-green';
-      case 'red':
-        return 'led-glow-red';
-      case 'yellow':
-        return 'led-glow-yellow';
-      default:
-        return 'led-off';
-    }
-  };
-
   return (
     <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-xl text-slate-100">
       <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
@@ -57,7 +44,7 @@ export default function LCDSimulator({
         <div className="font-mono text-sm leading-6 tracking-wider font-semibold">
           <div className="truncate">{lcdState.lcd_line1 || ' '}</div>
           <div className="truncate">{lcdState.lcd_line2 || ' '}</div>
-          <div className="truncate">{lcdState.lcd_line3 || ' '}</div>
+          <div className="break-words">{lcdState.lcd_line3 || ' '}</div>
           <div className="truncate">{lcdState.lcd_line4 || ' '}</div>
         </div>
       </div>

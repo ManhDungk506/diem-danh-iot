@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.models.device import Device
+from app.services.session_service import local_now
 from app.models.student import Student
 from app.models.class_model import ClassModel
 from app.models.attendance_session import AttendanceSession
@@ -64,7 +65,7 @@ class ReportService:
         total_sessions = self.db.query(AttendanceSession).count()
         
         # Điểm danh hôm nay
-        today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        today_start = local_now().replace(hour=0, minute=0, second=0, microsecond=0)
         today_attendances = self.db.query(AttendanceRecord).filter(
             AttendanceRecord.attendance_time >= today_start
         ).count()

@@ -1,15 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Camera, 
-  QrCode, 
   UserCheck, 
   CalendarDays, 
   RefreshCw, 
-  AlertCircle, 
   CheckCircle2, 
-  Play,
-  RotateCcw,
-  Sparkles,
   Timer
 } from 'lucide-react';
 import { useWebcam } from '../hooks/useWebcam';
@@ -27,7 +22,8 @@ export default function AttendancePage() {
 
   // Danh sách buổi học và buổi học đang chọn
   const [sessions, setSessions] = useState([]);
-  const [selectedSessionId, setSelectedSessionId] = useState('');
+  const [selectedSessionId, setSelectedSessionId] = useState(() => new URLSearchParams(window.location.search).get('session') || '');
+  const currentSession = useRef(selectedSessionId);
   const [loadingSessions, setLoadingSessions] = useState(true);
 
   // Trạng thái luồng điểm danh:
@@ -37,7 +33,8 @@ export default function AttendancePage() {
   const [currentMssv, setCurrentMssv] = useState('');
   const [studentInfo, setStudentInfo] = useState(null);
   const [verificationResult, setVerificationResult] = useState(null);
-  const [attendanceHistory, setAttendanceHistory] = useState([]);
+  const [history, setHistory] = useState(null);
+  const attendanceHistory = history?.id === selectedSessionId ? history.data : [];
   const [guideMessage, setGuideMessage] = useState('Đưa mã QR trên thẻ vào giữa khung camera để đọc MSSV');
 
   // Đếm ngược chụp ảnh khuôn mặt
@@ -53,48 +50,6 @@ export default function AttendancePage() {
     led_color: 'off',
     buzzer_action: 'none'
   });
-
-  // Tải danh sách buổi học
-  const fetchActiveSessions = async () => {
-    try {
-      setLoadingSessions(true);
-      const res = await sessionService.getSessions();
-      setSessions(res.data);
-      const activeSes = res.data.find(s => s.status === 'active') || res.data[0];
-      if (activeSes) {
-        setSelectedSessionId(String(activeSes.id));
-      }
-    } catch (err) {
-      console.error('Lỗi nạp danh sách buổi học:', err);
-    } finally {
-      setLoadingSessions(false);
-    }
-  };
-
-  // Tải danh sách đã điểm danh trong buổi học được chọn
-  const fetchSessionAttendance = async (sessionId) => {
-    if (!sessionId) return;
-    try {
-      const res = await attendanceService.getSessionAttendance(sessionId);
-      setAttendanceHistory(res.data);
-    } catch (err) {
-      console.error('Lỗi tải danh sách điểm danh:', err);
-    }
-  };
-
-  useEffect(() => {
-    fetchActiveSessions();
-    startCamera();
-    return () => {
-      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-    };
-  }, [startCamera]);
-
-  useEffect(() => {
-    if (selectedSessionId) {
-      fetchSessionAttendance(selectedSessionId);
-    }
-  }, [selectedSessionId]);
 
   // Dọn dẹp timer đếm ngược
   const clearCountdown = () => {
@@ -139,8 +94,8 @@ export default function AttendancePage() {
   };
 
   // BƯỚC 1: Xử lý khi đọc được QR Code từ webcam hoặc nhập thử nghiệm
-  const handleQRDetected = async (rawMssv, scanType = 'physical_qr') => {
-    if (!rawMssv || step !== 'IDLE') return;
+  const handleQRDetected = async (rawMssv) => {
+    if (!selectedSessionId || !rawMssv || step !== 'IDLE') return;
 
     setIsScanningQR(false); // Tạm dừng quét lặp
     setCurrentMssv(rawMssv);
@@ -148,6 +103,7 @@ export default function AttendancePage() {
 
     try {
       const res = await attendanceService.validateQR(rawMssv, selectedSessionId);
+      if (selectedSessionId !== currentSession.current) return;
       const valData = res.data;
 
       if (!valData.is_valid) {
@@ -225,10 +181,10 @@ export default function AttendancePage() {
         mssv: targetMssv,
         sessionId: selectedSessionId,
         imageBase64: imageBase64,
-        deviceCode: 'DEV_WEBCAM_01',
-        requestId: `REQ_${Date.now()}`
+        deviceCode: 'DEV_WEBCAM_01'
       });
 
+      if (selectedSessionId !== currentSession.current) return;
       const outcome = verifyRes.data;
       setVerificationResult(outcome);
       setLcdState(outcome.device_state);
@@ -288,6 +244,54 @@ export default function AttendancePage() {
     });
   };
 
+  // Tải danh sách buổi học
+  const fetchActiveSessions = async () => {
+    try {
+      const res = await sessionService.getSessions({ status: 'active' });
+      setSessions(res.data);
+      const next = res.data.some(s => String(s.id) === currentSession.current)
+        ? currentSession.current : String(res.data[0]?.id || '');
+      if (next !== currentSession.current) {
+        currentSession.current = next;
+        setSelectedSessionId(next);
+        resetWorkflow();
+      }
+    } catch (err) {
+      console.error('Lỗi nạp danh sách buổi học:', err);
+    } finally {
+      setLoadingSessions(false);
+    }
+  };
+
+  // Tải danh sách đã điểm danh trong buổi học được chọn
+  const fetchSessionAttendance = async (sessionId) => {
+    if (!sessionId) return;
+    try {
+      const res = await attendanceService.getSessionAttendance(sessionId);
+      setHistory({ id: sessionId, data: res.data });
+    } catch (err) {
+      console.error('Lỗi tải danh sách điểm danh:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchActiveSessions();
+    const timer = setInterval(fetchActiveSessions, 5000);
+    startCamera();
+    return () => {
+      clearInterval(timer);
+      if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    };
+  }, [startCamera]);
+
+  useEffect(() => {
+    if (selectedSessionId) {
+      fetchSessionAttendance(selectedSessionId);
+      const timer = setInterval(() => fetchSessionAttendance(selectedSessionId), 5000);
+      return () => clearInterval(timer);
+    }
+  }, [selectedSessionId]);
+
   const selectedSession = sessions.find(s => String(s.id) === String(selectedSessionId));
 
   return (
@@ -304,19 +308,22 @@ export default function AttendancePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <label className="text-xs font-semibold text-slate-600 shrink-0">Chọn Buổi học:</label>
           <select
+            disabled={!sessions.length || step === "QR_SCANNED" || step === "VERIFYING_AI"}
             value={selectedSessionId}
             onChange={(e) => {
+              currentSession.current = e.target.value;
               setSelectedSessionId(e.target.value);
               resetWorkflow();
             }}
-            className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700"
+            className="min-w-0 max-w-xs px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700"
           >
+            {!sessions.length && <option value="">{loadingSessions ? "Đang tải…" : "Chưa có buổi mở điểm danh"}</option>}
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
-                [{s.session_code}] {s.subject_name || 'Môn học'} ({s.status === 'active' ? 'ĐANG MỞ' : 'ĐÃ ĐÓNG'})
+                [{s.class_code}] {s.subject_name}
               </option>
             ))}
           </select>
@@ -344,7 +351,7 @@ export default function AttendancePage() {
             error={cameraError}
             mode={step === 'IDLE' ? 'qr' : 'attendance'}
             onToggleCamera={isActive ? stopCamera : startCamera}
-            guideText={guideMessage}
+            guideText={selectedSession ? guideMessage : 'Chờ buổi học mở điểm danh'}
             countdown={countdown}
           />
 
@@ -383,19 +390,25 @@ export default function AttendancePage() {
           )}
 
           {/* Bộ điều khiển Quét QR Code & Nhập thử nghiệm */}
-          <QRScanner
+          {selectedSession && <QRScanner
             videoRef={videoRef}
             isActive={isActive}
             isScanning={isScanningQR && step === 'IDLE'}
             onScanSuccess={handleQRDetected}
             onResetScan={resetWorkflow}
-          />
+          />}
         </div>
 
         {/* CỘT PHẢI (5 phần): Kết quả, Mô phỏng IoT LCD và Lịch sử */}
         <div className="lg:col-span-5 space-y-5">
           {/* Mô phỏng LCD & LED IoT */}
-          <LCDSimulator lcdState={lcdState} />
+          <LCDSimulator lcdState={step !== 'IDLE' ? lcdState : {
+            ...lcdState,
+            lcd_line1: selectedSession ? 'SẴN SÀNG QUÉT THẺ' : 'CHỜ BUỔI HỌC',
+            lcd_line2: selectedSession?.class_code || '',
+            lcd_line3: selectedSession?.subject_name || '',
+            lcd_line4: selectedSession ? 'Đến ' + selectedSession.closes_at.slice(11, 16) : '',
+          }} />
 
           {/* Kết quả xác minh chi tiết kèm nút THỬ LẠI KHUÔN MẶT NGAY LẬP TỨC */}
           {verificationResult ? (
@@ -407,9 +420,9 @@ export default function AttendancePage() {
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-slate-400">
               <UserCheck className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-              <p className="text-xs font-medium text-slate-600">Sẵn sàng ghi nhận lượt điểm danh mới</p>
+              <p className="text-xs font-medium text-slate-600">{selectedSession ? selectedSession.class_name + ' · ' + selectedSession.subject_name : 'Chưa có buổi mở điểm danh'}</p>
               <p className="text-[11px] text-slate-400 mt-1">
-                Quét mã QR thẻ sinh viên để bắt đầu quy trình nhận diện.
+                {selectedSession ? 'Quét mã QR thẻ sinh viên để bắt đầu quy trình nhận diện.' : 'Trạm sẽ tự cập nhật theo thời khóa biểu.'}
               </p>
             </div>
           )}

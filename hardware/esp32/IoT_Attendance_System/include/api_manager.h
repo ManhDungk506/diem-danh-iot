@@ -5,6 +5,8 @@ struct ApiPingResult {
     bool ok;
     String active_session_code;
     String subject_name;
+    String class_code;
+    int active_count = 0;
     String message;
 };
 
@@ -20,4 +22,4 @@ struct ApiVerifyResult {
 };
 
 ApiPingResult api_ping_server();
-ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_buf, size_t jpeg_len);
+ApiVerifyResult api_verify_attendance(const String& mssv, const String& uid, const uint8_t* jpeg_buf, size_t jpeg_len);

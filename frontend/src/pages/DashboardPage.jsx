@@ -3,23 +3,25 @@ import {
   Users, 
   BookOpen, 
   CalendarCheck, 
-  AlertOctagon, 
   Clock, 
   Activity, 
   CheckCircle2, 
   XCircle, 
   RefreshCw 
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { sessionService } from '../services/sessionService';
 import { reportService } from '../services/reportService';
 
 export default function DashboardPage() {
+  const [classes, setClasses] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const fetchSummary = async () => {
     try {
-      setLoading(true);
-      const res = await reportService.getSummary();
+      const [res, groups] = await Promise.all([reportService.getSummary(), sessionService.getClasses()]);
+      setClasses(groups.data);
       setSummary(res.data);
     } catch (err) {
       console.error('Lỗi tải dữ liệu dashboard:', err);
@@ -50,7 +52,7 @@ export default function DashboardPage() {
       desc: 'Đã đăng ký trong hệ thống'
     },
     {
-      label: 'Lớp & Học phần',
+      label: 'Tổng số lớp',
       value: `${summary?.total_classes || 0} Lớp`,
       icon: BookOpen,
       color: 'indigo',
@@ -83,7 +85,7 @@ export default function DashboardPage() {
           </p>
         </div>
         <button
-          onClick={fetchSummary}
+          onClick={() => { setLoading(true); fetchSummary(); }}
           className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium text-xs flex items-center gap-1.5 shadow-sm transition-all"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Làm mới
@@ -108,6 +110,23 @@ export default function DashboardPage() {
           );
         })}
       </div>
+
+      <section>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-bold">Lớp và sinh viên</h3>
+          <Link className="text-sm text-blue-700 font-semibold" to="/students">Xem tất cả lớp</Link>
+        </div>
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {classes.slice(0, 6).map(c => (
+            <Link key={c.id} to={'/students?class=' + c.id} className="panel p-4 hover:border-blue-400">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                <strong className="text-blue-700">{c.class_code}</strong>{c.student_count} sinh viên
+              </div>
+              <div className="text-sm font-semibold mt-2">{c.class_name}</div>
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {/* Bảng nhật ký xác minh AI gần nhất */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">

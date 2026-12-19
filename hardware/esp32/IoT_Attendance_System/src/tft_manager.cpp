@@ -1,9 +1,11 @@
 #include "tft_manager.h"
 #include "pin_config.h"
+#include <vector>
+#include "attendance_font.h"
 #include <Adafruit_GFX.h>
-#include <Adafruit_ST7789.h>
+#include <Adafruit_ST77xx.h>
 
-// Bảng màu RGB565 cho màn hình ST7789 240x240
+// Bảng màu RGB565 cho màn hình TFT 320x480
 #define COLOR_BG_DARK      0x0841  // Xám xanh đậm
 #define COLOR_HEADER_BLUE  0x0319  // Xanh dương đậm
 #define COLOR_CYAN         0x07FF
@@ -13,28 +15,110 @@
 #define COLOR_WHITE        0xFFFF
 #define COLOR_TEXT_MUTED   0xBDF7
 
-static Adafruit_ST7789* tft = nullptr;
+// Use the panel's native address range without the ST7789 240x320 offsets.
+class AttendanceDisplay : public Adafruit_ST77xx {
+public:
+    explicit AttendanceDisplay(SPIClass* bus)
+        : Adafruit_ST77xx(TFT_WIDTH, TFT_HEIGHT, bus, TFT_PIN_CS, TFT_PIN_DC, TFT_PIN_RST) {}
 
-// Hàm phụ trợ cắt chuỗi để không tràn màn hình 240px
-static String truncate_text(const String& text, size_t max_len) {
-    if (text.length() <= max_len) return text;
-    return text.substring(0, max_len - 2) + "..";
+    void init() {
+        spiMode = TFT_PIN_CS < 0 ? SPI_MODE3 : SPI_MODE0;
+        begin();
+        sendCommand(ST77XX_SWRESET);
+        delay(150);
+        sendCommand(ST77XX_SLPOUT);
+        delay(120);
+
+        const uint8_t rgb565 = 0x55;
+        const uint8_t bgr = 0x08;
+        const uint8_t orientation = ST77XX_MADCTL_MX | bgr;
+        sendCommand(ST77XX_COLMOD, &rgb565, 1);
+        sendCommand(ST77XX_MADCTL, &orientation, 1);
+        invertDisplay(false);
+        sendCommand(ST77XX_NORON);
+        fillScreen(COLOR_BG_DARK);
+        enableDisplay(true);
+    }
+};
+
+static AttendanceDisplay* tft = nullptr;
+static constexpr size_t extraCount = sizeof(extraGlyphs) / sizeof(extraGlyphs[0]);
+static constexpr uint8_t ellipsis = 95 + extraCount - 1;
+
+// Mỗi phần tử là một ký tự hiển thị, kể cả khi UTF-8 dùng nhiều byte.
+static std::vector<uint8_t> glyph_indices(const String& text) {
+    std::vector<uint8_t> indices;
+    indices.reserve(text.length());
+    const char* cursor = text.c_str();
+    while (*cursor) {
+        const char* start = cursor++;
+        const uint8_t first = *start;
+        if (first < 128) {
+            indices.push_back(first >= 32 && first <= 126 ? first - 32 : 0);
+            continue;
+        }
+        while ((*cursor & 0xc0) == 0x80) ++cursor;
+        uint8_t index = '?' - 32;
+        for (size_t i = 0; i < extraCount; ++i) {
+            if (strlen(extraGlyphs[i]) == size_t(cursor - start) &&
+                !memcmp(start, extraGlyphs[i], cursor - start)) {
+                index = 95 + i;
+                break;
+            }
+        }
+        indices.push_back(index);
+    }
+    return indices;
 }
 
-// Vẽ thanh tiêu đề trên cùng (chiều cao 42px)
-static void draw_header(uint16_t bg_color, const String& title) {
+static void draw_text(const String& text, int baseline, uint16_t color,
+                      const Font& font = bodyFont, int lines = 1) {
+    const auto indices = glyph_indices(text);
+    const int margin = 20;
+    const int available = TFT_WIDTH - 2 * margin;
+    size_t start = 0;
+    while (start < indices.size() && lines > 0) {
+        size_t end = start;
+        size_t space = start;
+        int width = 0;
+        while (end < indices.size()) {
+            const Glyph& glyph = font.glyphs[indices[end]];
+            if (width + glyph.advance > available) break;
+            if (indices[end] == 0) space = end;
+            width += glyph.advance;
+            ++end;
+        }
+        const bool clipped = end < indices.size() && lines == 1;
+        if (clipped) {
+            while (end > start && width + font.glyphs[ellipsis].advance > available)
+                width -= font.glyphs[indices[--end]].advance;
+        } else if (end < indices.size() && indices[end] != 0 && space > start) {
+            end = space;
+        }
+
+        int x = margin;
+        for (size_t i = start; i < end + clipped; ++i) {
+            const Glyph& glyph = font.glyphs[i == end ? ellipsis : indices[i]];
+            if (glyph.height)
+                tft->drawBitmap(x + glyph.left, baseline + glyph.top,
+                                font.pixels + glyph.offset, glyph.width, glyph.height, color);
+            x += glyph.advance;
+        }
+        start = end;
+        while (start < indices.size() && indices[start] == 0) ++start;
+        baseline += 30;
+        --lines;
+    }
+}
+
+static void draw_header(uint16_t color, const String& title) {
     tft->fillScreen(COLOR_BG_DARK);
-    tft->fillRect(0, 0, TFT_WIDTH, 42, bg_color);
-    tft->setTextWrap(false);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setTextSize(2);
-    tft->setCursor(10, 13);
-    tft->print(truncate_text(title, 18));
+    tft->fillRect(0, 0, TFT_WIDTH, 76, color);
+    draw_text(title, 48, COLOR_WHITE, headingFont);
 }
 
-// Vẽ thẻ thông tin khung bo góc
-static void draw_card(int y, int h, uint16_t border_color, uint16_t fill_color = 0x10A2) {
-    tft->fillRoundRect(10, y, TFT_WIDTH - 20, h, 8, fill_color);
+static void draw_card(int y, int h, uint16_t border_color) {
+    tft->fillRoundRect(10, y, TFT_WIDTH - 20, h, 8, 0x10A2);
     tft->drawRoundRect(10, y, TFT_WIDTH - 20, h, 8, border_color);
 }
 
@@ -44,191 +128,84 @@ void tft_init(SPIClass* spi_bus) {
         digitalWrite(TFT_PIN_BLK, HIGH); // Bật đèn nền
     }
 
-    if (tft == nullptr) {
-        tft = new Adafruit_ST7789(spi_bus, TFT_PIN_CS, TFT_PIN_DC, TFT_PIN_RST);
-    }
-
-#if TFT_PIN_CS < 0
-    // Module ST7789 7 chân không có CS thường dùng SPI_MODE3
-    tft->init(TFT_WIDTH, TFT_HEIGHT, SPI_MODE3);
-#else
-    tft->init(TFT_WIDTH, TFT_HEIGHT);
-#endif
-
-    tft->setRotation(2); // Xoay chiều hiển thị phù hợp (0..3 tùy hướng lắp)
-    tft->fillScreen(COLOR_BG_DARK);
-    Serial.println("[TFT] Khoi tao man hinh ST7789 240x240 thanh cong.");
+    static AttendanceDisplay display(spi_bus);
+    tft = &display;
+    tft->init();
+    Serial.println("[TFT] Khoi tao man hinh TFT 320x480 thanh cong.");
 }
 
 void tft_show_boot(const String& subtitle) {
     if (!tft) return;
     draw_header(COLOR_HEADER_BLUE, "IOT ATTENDANCE");
-    draw_card(65, 115, COLOR_CYAN);
+    draw_card(130, 230, COLOR_CYAN);
 
-    tft->setTextSize(2);
-    tft->setTextColor(COLOR_CYAN);
-    tft->setCursor(24, 85);
-    tft->print("KHOI DONG...");
-
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(24, 122);
-    tft->print(truncate_text(subtitle, 30));
-
-    tft->setTextColor(COLOR_TEXT_MUTED);
-    tft->setCursor(24, 148);
-    tft->print("ESP32-S3 + OV3660 + RC522");
+    draw_text("KHỞI ĐỘNG...", 192, COLOR_CYAN, headingFont);
+    draw_text(subtitle, 245, COLOR_WHITE, bodyFont, 2);
+    draw_text("ESP32-S3 / OV3660 / NFC", 322, COLOR_TEXT_MUTED);
 }
 
-// Trạng thái 01: SẴN SÀNG (Chờ quẹt thẻ)
 void tft_show_ready(const String& session_info) {
     if (!tft) return;
-    draw_header(COLOR_HEADER_BLUE, "01. SAN SANG");
-    draw_card(58, 128, COLOR_CYAN);
-
-    tft->setTextSize(2);
-    tft->setTextColor(COLOR_CYAN);
-    tft->setCursor(22, 76);
-    tft->print("QUET THE SV");
-
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(22, 112);
-    tft->print("Dua the NFC vao RC522");
-    tft->setCursor(22, 130);
-    tft->print("va nhin thang camera");
-
-    if (session_info.length() > 0) {
-        tft->setTextColor(COLOR_AMBER_WARN);
-        tft->setCursor(22, 158);
-        tft->print(truncate_text("Buoi: " + session_info, 30));
+    draw_header(COLOR_HEADER_BLUE, "01. SẴN SÀNG");
+    draw_card(106, 300, COLOR_CYAN);
+    if (session_info.length()) {
+        draw_text("QUÉT THẺ SV", 156, COLOR_CYAN, headingFont);
+        draw_text("Đưa thẻ NFC vào RC522", 204, COLOR_WHITE);
+        draw_text("và nhìn thẳng camera", 240, COLOR_WHITE);
+        draw_text(session_info, 294, COLOR_AMBER_WARN, bodyFont, 4);
+    } else {
+        draw_text("CHỜ BUỔI HỌC", 180, COLOR_CYAN, headingFont);
+        draw_text("Chưa có lớp mở điểm danh", 240, COLOR_WHITE, bodyFont, 2);
     }
-
-    tft->setTextColor(COLOR_TEXT_MUTED);
-    tft->setCursor(14, 212);
-    tft->print("Wi-Fi & Server: SAN SANG");
+    draw_text("Wi-Fi & Server: SẴN SÀNG", 440, COLOR_TEXT_MUTED);
 }
 
-// Trạng thái 02: ĐANG XÁC MINH
 void tft_show_verifying(const String& mssv) {
     if (!tft) return;
-    draw_header(COLOR_AMBER_WARN, "02. DANG XAC MINH");
-    draw_card(58, 130, COLOR_AMBER_WARN);
-
-    tft->setTextSize(2);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(22, 75);
-    tft->print("MSSV:");
-    tft->setTextColor(COLOR_AMBER_WARN);
-    tft->setCursor(22, 102);
-    tft->print(truncate_text(mssv, 15));
-
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(22, 142);
-    tft->print("Dang chup anh & gui AI...");
-    tft->setCursor(22, 160);
-    tft->print("Vui long giu nguyen tu the");
+    draw_header(COLOR_AMBER_WARN, "02. ĐANG XÁC MINH");
+    draw_card(116, 260, COLOR_AMBER_WARN);
+    draw_text("MSSV:", 174, COLOR_WHITE, headingFont);
+    draw_text(mssv, 228, COLOR_AMBER_WARN, headingFont);
+    draw_text("Đang chụp ảnh, gửi AI", 300, COLOR_WHITE);
+    draw_text("Giữ nguyên tư thế", 336, COLOR_WHITE);
 }
 
-// Trạng thái 03: ĐIỂM DANH THÀNH CÔNG
 void tft_show_success(const String& mssv, const String& student_name, float score) {
     if (!tft) return;
-    draw_header(COLOR_GREEN_OK, "03. THANH CONG");
-    draw_card(56, 148, COLOR_GREEN_OK);
-
-    tft->setTextSize(2);
-    tft->setTextColor(0x07E0); // Bright green
-    tft->setCursor(22, 72);
-    tft->print("DIEM DANH OK!");
-
-    tft->setTextSize(2);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(22, 104);
-    tft->print(truncate_text(mssv, 15));
-
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_CYAN);
-    tft->setCursor(22, 138);
-    tft->print(truncate_text(student_name, 30));
-
-    tft->setTextColor(COLOR_TEXT_MUTED);
-    tft->setCursor(22, 168);
-    tft->printf("Do khop AI: %.2f%%", score * 100.0f);
+    draw_header(COLOR_GREEN_OK, "03. THÀNH CÔNG");
+    draw_card(112, 296, COLOR_GREEN_OK);
+    draw_text("ĐIỂM DANH OK!", 168, 0x07E0, headingFont);
+    draw_text(mssv, 232, COLOR_WHITE, headingFont);
+    draw_text(student_name, 284, COLOR_CYAN, bodyFont, 2);
+    draw_text("Độ khớp AI: " + String(score * 100.0f, 2) + "%", 360, COLOR_TEXT_MUTED);
 }
 
-// Trạng thái 04: XÁC MINH THẤT BẠI (Sai khuôn mặt, thẻ không hợp lệ, lỗi camera...)
 void tft_show_failed(const String& error_title, const String& mssv, const String& reason) {
     if (!tft) return;
-    draw_header(COLOR_RED_ERR, "04. THAT BAI");
-    draw_card(56, 154, COLOR_RED_ERR);
-
-    tft->setTextSize(2);
-    tft->setTextColor(0xF800);
-    tft->setCursor(20, 72);
-    tft->print(truncate_text(error_title, 16));
-
-    if (mssv.length() > 0) {
-        tft->setTextSize(1);
-        tft->setTextColor(COLOR_WHITE);
-        tft->setCursor(20, 105);
-        tft->print("MSSV: " + truncate_text(mssv, 24));
-    }
-
-    tft->setTextWrap(true);
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_TEXT_MUTED);
-    tft->setCursor(20, 130);
-    tft->print(truncate_text(reason, 75));
-    tft->setTextWrap(false);
+    draw_header(COLOR_RED_ERR, "04. THẤT BẠI");
+    draw_card(112, 308, COLOR_RED_ERR);
+    draw_text(error_title, 168, 0xF800, headingFont);
+    if (mssv.length()) draw_text("MSSV: " + mssv, 226, COLOR_WHITE);
+    draw_text(reason, 272, COLOR_TEXT_MUTED, bodyFont, 5);
 }
 
-// Trạng thái 05: ĐÃ ĐIỂM DANH (Chống ghi nhận trùng)
 void tft_show_already_attended(const String& mssv, const String& student_name) {
     if (!tft) return;
-    draw_header(COLOR_AMBER_WARN, "05. DA DIEM DANH");
-    draw_card(56, 144, COLOR_AMBER_WARN);
-
-    tft->setTextSize(2);
-    tft->setTextColor(COLOR_AMBER_WARN);
-    tft->setCursor(20, 74);
-    tft->print("DA CO MAT!");
-
-    tft->setTextSize(2);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(20, 106);
-    tft->print(truncate_text(mssv, 15));
-
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_TEXT_MUTED);
-    tft->setCursor(20, 140);
-    tft->print(truncate_text(student_name, 30));
-
-    tft->setCursor(20, 166);
-    tft->print("Khong ghi nhan trung lap");
+    draw_header(COLOR_AMBER_WARN, "05. ĐÃ ĐIỂM DANH");
+    draw_card(112, 288, COLOR_AMBER_WARN);
+    draw_text("ĐÃ CÓ MẶT!", 172, COLOR_AMBER_WARN, headingFont);
+    draw_text(mssv, 236, COLOR_WHITE, headingFont);
+    draw_text(student_name, 286, COLOR_TEXT_MUTED, bodyFont, 2);
+    draw_text("Không ghi trùng lặp", 360, COLOR_TEXT_MUTED);
 }
 
-// Trạng thái 06: LỖI KẾT NỐI (Mất Wi-Fi hoặc mất kết nối server)
 void tft_show_connection_error(const String& reason) {
     if (!tft) return;
-    draw_header(COLOR_RED_ERR, "06. LOI KET NOI");
-    draw_card(56, 148, COLOR_RED_ERR);
-
-    tft->setTextSize(2);
-    tft->setTextColor(0xF800);
-    tft->setCursor(20, 74);
-    tft->print("MAT KET NOI!");
-
-    tft->setTextWrap(true);
-    tft->setTextSize(1);
-    tft->setTextColor(COLOR_WHITE);
-    tft->setCursor(20, 112);
-    tft->print(truncate_text(reason, 75));
-    tft->setTextWrap(false);
-
-    tft->setTextColor(COLOR_TEXT_MUTED);
-    tft->setCursor(20, 174);
-    tft->print("Kiem tra Wi-Fi / FastAPI");
+    draw_header(COLOR_RED_ERR, "06. LỖI KẾT NỐI");
+    draw_card(112, 296, COLOR_RED_ERR);
+    draw_text("MẤT KẾT NỐI!", 172, 0xF800, headingFont);
+    draw_text(reason, 220, COLOR_WHITE, bodyFont, 5);
+    draw_text("Kiểm tra Wi-Fi và API", 376, COLOR_TEXT_MUTED);
 }
 
 void tft_run_demo_cycle() {
@@ -236,12 +213,12 @@ void tft_run_demo_cycle() {
     delay(2000);
     tft_show_verifying("22123456");
     delay(1500);
-    tft_show_success("22123456", "Nguyen Hoang Long", 0.78f);
+    tft_show_success("22123456", "Nguyễn Hoàng Long", 0.78f);
     delay(2000);
-    tft_show_failed("SAI KHUON MAT", "22123456", "Diem khop 0.25 < nguong 0.48");
+    tft_show_failed("THẺ KHÔNG HỢP LỆ", "22123456", "Không tìm thấy sinh viên có MSSV: 22123456");
     delay(2000);
-    tft_show_already_attended("22123456", "Nguyen Hoang Long");
+    tft_show_already_attended("22123456", "Nguyễn Hoàng Long");
     delay(2000);
-    tft_show_connection_error("Khong ket noi duoc toi FastAPI server");
+    tft_show_connection_error("Không kết nối được tới FastAPI");
     delay(2000);
 }

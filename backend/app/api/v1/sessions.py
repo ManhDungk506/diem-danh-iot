@@ -1,52 +1,48 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from typing import List, Optional
+from datetime import date
+from typing import Literal, Optional
 
-from app.db.database import get_db
-from app.models.user import User
-from app.schemas.attendance_session import SessionCreate, SessionStatusUpdate, SessionResponse
-from app.services.session_service import SessionService
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
 from app.api.deps import get_current_user
+from app.db.database import get_db
+from app.models import User
+from app.schemas.attendance_session import SessionCreate, SessionStatusUpdate, SessionResponse
+from app.services.session_service import SessionService, check_owner
+from app.models import AttendanceSession
 
 router = APIRouter(prefix="/sessions", tags=["Attendance Sessions"])
 
-@router.get("", response_model=List[SessionResponse])
-def get_sessions(
-    skip: int = 0,
-    limit: int = 100,
-    status: Optional[str] = None,
-    db: Session = Depends(get_db)
-):
-    """Lấy danh sách các buổi học/điểm danh."""
-    service = SessionService(db)
-    return service.get_sessions(skip=skip, limit=limit, status=status)
+
+@router.get("", response_model=list[SessionResponse])
+def get_sessions(skip: int = Query(0, ge=0), limit: Optional[int] = Query(None, ge=1),
+                 status: Optional[Literal["active", "pending", "closed"]] = None,
+                 week: Optional[date] = None, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    lecturer_id = None if user.role == "admin" else user.id
+    return SessionService(db).get_sessions(skip, limit, status, week, lecturer_id=lecturer_id)
+
 
 @router.post("", response_model=SessionResponse)
-def create_session(
-    session_in: SessionCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Tạo mới một buổi điểm danh."""
-    service = SessionService(db)
-    return service.create_session(session_in)
+def create_session(session_in: SessionCreate, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    return SessionService(db).create_session(session_in, user)
+
 
 @router.get("/{session_id}", response_model=SessionResponse)
-def get_session(session_id: int, db: Session = Depends(get_db)):
-    """Lấy thông tin chi tiết một buổi học."""
-    service = SessionService(db)
-    session = service.get_session_by_id(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Không tìm thấy buổi học.")
-    return session
+def get_session(session_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    session = db.get(AttendanceSession, session_id)
+    if session:
+        check_owner(session, user)
+    return SessionService(db).detail(session_id)
+
+
+@router.get("/{session_id}/roster")
+def get_roster(session_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return SessionService(db).attendance_list(session_id, user)
+
 
 @router.patch("/{session_id}/status", response_model=SessionResponse)
-def update_session_status(
-    session_id: int,
-    status_update: SessionStatusUpdate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Cập nhật trạng thái buổi học (pending, active, closed)."""
-    service = SessionService(db)
-    return service.update_session_status(session_id, status_update.status)
+def update_session_status(session_id: int, status_update: SessionStatusUpdate,
+                          db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return SessionService(db).close(session_id, user, status_update.confirm_incomplete)

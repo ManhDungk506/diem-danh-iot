@@ -1,5 +1,7 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
+from sqlalchemy import inspect, text
+from app.services.session_service import local_now
 from sqlalchemy.orm import Session
 from app.db.base import Base
 from app.db.database import engine, SessionLocal
@@ -14,9 +16,24 @@ from app.core.security import get_password_hash
 
 logger = logging.getLogger(__name__)
 
+def upgrade_schema(bind):
+    """Bổ sung cột cho CSDL SQLite/MySQL đã dùng trước khi có lịch học."""
+    with bind.begin() as connection:
+        inspector = inspect(connection)
+        if "card_uid" not in {c["name"] for c in inspector.get_columns("students")}:
+            connection.execute(text("ALTER TABLE students ADD COLUMN card_uid VARCHAR(20)"))
+            connection.execute(text("CREATE UNIQUE INDEX uq_students_card_uid ON students (card_uid)"))
+        if "schedule_id" not in {c["name"] for c in inspector.get_columns("attendance_sessions")}:
+            connection.execute(text("ALTER TABLE attendance_sessions ADD COLUMN schedule_id INTEGER "
+                                    "REFERENCES course_schedules(id)"))
+            connection.execute(text("CREATE INDEX ix_attendance_sessions_schedule_id "
+                                    "ON attendance_sessions (schedule_id)"))
+
+
 def init_db(db: Session = None):
     """Khởi tạo cấu trúc bảng và nạp dữ liệu demo ban đầu nếu rỗng."""
     Base.metadata.create_all(bind=engine)
+    upgrade_schema(engine)
     
     close_db = False
     if db is None:
@@ -99,13 +116,13 @@ def init_db(db: Session = None):
             db.commit()
             
             # 7. Sessions: Tạo 1 buổi học đang ACTIVE hôm nay để sẵn sàng test điểm danh
-            now = datetime.now()
+            now = local_now()
             session_active = AttendanceSession(
                 session_code="SES_IOT101_ACTIVE",
                 class_id=class_1.id,
                 subject_id=subj_1.id,
                 lecturer_id=lecturer_1.id,
-                start_time=now - timedelta(hours=1),
+                start_time=now - timedelta(minutes=5),
                 end_time=now + timedelta(hours=6),
                 status="active"
             )

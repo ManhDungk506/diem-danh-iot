@@ -12,6 +12,8 @@ from app.schemas.attendance import (
     ESP32AttendanceResponse, ESP32StatusResponse
 )
 from app.services.attendance_service import AttendanceService
+from app.services.session_service import open_now, local_now
+from app.models import AttendanceSession
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
@@ -39,8 +41,8 @@ def verify_attendance(request: AttendanceVerifyRequest, db: Session = Depends(ge
 @router.get("/esp32/status", response_model=ESP32StatusResponse)
 def esp32_status(db: Session = Depends(get_db)):
     """Endpoint nhẹ để ESP32-S3 kiểm tra kết nối Wi-Fi/Server và lấy buổi học đang mở."""
-    service = AttendanceService(db)
-    active_session = service.get_active_session(None)
+    active = db.query(AttendanceSession).filter(open_now(local_now())).order_by(AttendanceSession.id).all()
+    active_session = active[0] if active else None
     if not active_session:
         return ESP32StatusResponse(
             online=True,
@@ -51,6 +53,9 @@ def esp32_status(db: Session = Depends(get_db)):
         )
     return ESP32StatusResponse(
         online=True,
+        active_count=len(active),
+        class_code=active_session.class_obj.class_code if active_session.class_obj else None,
+        class_name=active_session.class_obj.class_name if active_session.class_obj else None,
         active_session_id=active_session.id,
         active_session_code=active_session.session_code,
         subject_name=active_session.subject.subject_name if active_session.subject else None,
@@ -59,7 +64,8 @@ def esp32_status(db: Session = Depends(get_db)):
 
 @router.post("/esp32/verify", response_model=ESP32AttendanceResponse)
 async def verify_esp32_attendance(
-    mssv: str = Form(...),
+    mssv: str = Form(""),
+    card_uid: str = Form(""),
     image: UploadFile = File(...),
     session_id: Optional[int] = Form(None),
     device_code: str = Form("DEV_ESP32_S3"),
@@ -68,13 +74,14 @@ async def verify_esp32_attendance(
 ):
     """
     Endpoint tối ưu cho ESP32-S3 (OV3660 + RC522):
-    Nhận multipart/form-data gồm MSSV đọc từ thẻ và file ảnh JPEG trực tiếp từ camera.
+    Nhận UID, MSSV (nếu có) và ảnh JPEG từ camera qua multipart/form-data.
     Nếu không truyền session_id, backend tự động lấy buổi học đang mở (active).
     """
     image_bytes = await image.read()
     service = AttendanceService(db)
     res = service.verify_esp32_attendance(
         raw_mssv=mssv,
+        card_uid=card_uid,
         image_bytes=image_bytes,
         session_id=session_id,
         device_code=device_code,

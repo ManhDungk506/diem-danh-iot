@@ -9,9 +9,9 @@ from app.models.user import User
 from app.schemas.student import StudentCreate, StudentUpdate, StudentResponse, StudentDetailResponse
 from app.schemas.face_profile import FaceProfileResponse, FaceProfileStatus
 from app.services.student_service import StudentService
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_admin
 
-router = APIRouter(prefix="/students", tags=["Students"])
+router = APIRouter(prefix="/students", tags=["Students"], dependencies=[Depends(get_current_user)])
 
 class Base64FaceRegisterRequest(BaseModel):
     image_base64: str
@@ -28,11 +28,10 @@ def get_students(
     service = StudentService(db)
     return service.get_students(skip=skip, limit=limit, search=search, class_id=class_id)
 
-@router.post("", response_model=StudentResponse)
+@router.post("", response_model=StudentResponse, dependencies=[Depends(require_admin)])
 def create_student(
     student_in: StudentCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
 ):
     """Tạo mới hồ sơ sinh viên."""
     service = StudentService(db)
@@ -52,7 +51,7 @@ def update_student(
     student_id: int,
     student_in: StudentUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin)
 ):
     """Cập nhật thông tin sinh viên."""
     service = StudentService(db)
@@ -62,7 +61,7 @@ def update_student(
 def delete_student(
     student_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin)
 ):
     """Xóa sinh viên khỏi hệ thống."""
     service = StudentService(db)
@@ -76,7 +75,7 @@ async def register_face_profile_upload(
     student_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin)
 ):
     """Đăng ký ảnh khuôn mặt tham chiếu thông qua upload file ảnh."""
     service = StudentService(db)
@@ -94,7 +93,7 @@ def register_face_profile_base64(
     student_id: int,
     data: Base64FaceRegisterRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin)
 ):
     """Đăng ký ảnh khuôn mặt chụp trực tiếp từ webcam qua Base64."""
     service = StudentService(db)

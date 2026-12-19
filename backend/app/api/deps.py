@@ -12,10 +12,6 @@ def get_current_user(
     db: Session = Depends(get_db)
 ) -> User:
     if not token:
-        # Trong chế độ dev hoặc gọi API nội bộ, có thể cho phép default admin nếu chưa cấu hình chặt
-        admin = db.query(User).filter(User.role == "admin").first()
-        if admin:
-            return admin
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Yêu cầu xác thực tài khoản."

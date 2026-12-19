@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS subjects (
 CREATE TABLE IF NOT EXISTS students (
     id INT AUTO_INCREMENT PRIMARY KEY,
     mssv VARCHAR(30) NOT NULL UNIQUE,
+    card_uid VARCHAR(20) UNIQUE,
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(100) NOT NULL UNIQUE,
     class_id INT,
@@ -91,10 +92,28 @@ CREATE TABLE IF NOT EXISTS enrollments (
     INDEX idx_enrollment_subject (subject_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS course_schedules (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    semester VARCHAR(10) NOT NULL,
+    subject_id INT NOT NULL,
+    class_id INT NOT NULL,
+    lecturer_id INT NOT NULL,
+    first_week DATE NOT NULL,
+    last_week DATE NOT NULL,
+    weekday INT NOT NULL,
+    start_at TIME NOT NULL,
+    end_at TIME NOT NULL,
+    FOREIGN KEY (subject_id) REFERENCES subjects(id),
+    FOREIGN KEY (class_id) REFERENCES classes(id),
+    FOREIGN KEY (lecturer_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 7. BẢNG ATTENDANCE_SESSIONS (Buổi học / Buổi điểm danh)
 CREATE TABLE IF NOT EXISTS attendance_sessions (
     id INT AUTO_INCREMENT PRIMARY KEY,
     session_code VARCHAR(50) NOT NULL UNIQUE,
+    schedule_id INT,
+    FOREIGN KEY (schedule_id) REFERENCES course_schedules(id),
     class_id INT,
     subject_id INT NOT NULL,
     lecturer_id INT NOT NULL,

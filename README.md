@@ -3,14 +3,23 @@
 
 ---
 
+## Sử dụng dashboard và thời khóa biểu
+
+- **Quản lý lớp và sinh viên** — Chọn lớp trên trang tổng quan hoặc trong danh sách lớp. Admin có thể thêm, sửa, xóa sinh viên, gán UID thẻ và đăng ký khuôn mặt bằng webcam hoặc ảnh tải lên. UID có 8, 14 hoặc 20 ký tự hex, có thể nhập dạng `04:AB:12:CD`. Để trống để bỏ liên kết thẻ.
+- **Quản lý môn học** — Chọn **Xếp lịch** từ danh mục có sẵn hoặc **Thêm môn học**. Mỗi lịch gồm học kỳ, lớp, giảng viên, tuần đầu và cuối, thứ và khung giờ. Chọn cùng mã để xếp thêm lớp hoặc buổi khác trong tuần. Bộ lọc mặc định chọn học kỳ 1 từ tháng 8 đến tháng 12, học kỳ 2 từ tháng 1 đến tháng 5 và học kỳ 3 từ tháng 6 đến tháng 7. Có thể đổi học kỳ thủ công.
+- **Quản lý buổi học** — Chọn tuần và nhấn vào ô môn học để xem danh sách đã điểm danh và còn thiếu. Giảng viên quản lý lịch của mình, admin quản lý tất cả. Nếu còn sinh viên chưa điểm danh, chọn **Vẫn kết thúc** để xác nhận đóng sớm. Việc sửa lịch giữ lại những buổi đã bắt đầu.
+- **Giờ điểm danh** — Máy chủ dùng giờ Việt Nam (UTC+7). Ví dụ, buổi 07:00–09:00 nhận điểm danh từ 07:00 đến trước 07:30. Buổi ngắn hơn 30 phút đóng khi hết giờ học. Trạng thái được tính khi truy vấn và khi xác minh, không cần mở dashboard liên tục. Web và màn hình ESP32 cập nhật mỗi 5 giây.
+- **Nâng cấp** — Khởi động lại backend để tự tạo bảng lịch học và thêm các cột còn thiếu. Không cần chạy lại `seed_demo_data.py` vì script đó xóa dữ liệu. Các buổi cũ vẫn xem được theo ngày trong thời khóa biểu. Nạp firmware mới để gửi UID và hiển thị lớp, môn trên TFT. Nếu nhiều lớp đang mở cùng lúc, máy chủ chọn buổi theo lớp của sinh viên. Thẻ cũ chứa MSSV vẫn dùng được cho hồ sơ chưa gán UID.
+
+
 ## 1. Giới thiệu & Trạng thái kiểm chứng hiện tại
 
 Hệ thống hỗ trợ điểm danh tự động kết hợp **xác thực thẻ sinh viên (QR Code / NFC RC522)** và **AI nhận diện khuôn mặt (OpenCV YuNet + SFace)**, đồng bộ dữ liệu thời gian thực với **Backend FastAPI**, **Database**, **Dashboard React** và thiết bị phần cứng **ESP32-S3**.
 
 > **Trạng thái kiểm chứng tính đến hiện tại:**
 > - **Firmware ESP32-S3 (PlatformIO):** Đã biên dịch thành công (**build SUCCESS** ra `firmware.bin` cho cấu hình `esp32-s3-devkitc-1` 16MB Flash + OPI PSRAM).
-> - **Backend FastAPI & AI:** Đã kiểm thử tự động đạt **19/19 unit test PASSED** (`pytest -v`), bao gồm xác thực JWT, chuẩn hóa QR, kiểm tra chất lượng ảnh, Cosine Similarity, chống điểm danh trùng ở mức DB transaction và API multipart cho ESP32-S3.
-> - **Frontend React + Vite:** Đã build production (`npm run build`) thành công và chạy kiểm thử luồng mô phỏng webcam laptop.
+> - **Backend FastAPI & AI:** Đã vượt qua **27/27 bài kiểm thử** (`pytest -v`), bao gồm xác thực JWT, chuẩn hóa QR, kiểm tra chất lượng ảnh, Cosine Similarity, chống điểm danh trùng trong cơ sở dữ liệu, lịch theo tuần, UID, giới hạn 30 phút và API multipart cho ESP32-S3.
+> - **Frontend React + Vite:** Đã build production (`npm run build`) thành công. Các trang dashboard đã được kiểm tra render bằng React trên Node.js.
 > - **Phần cứng thật (ESP32-S3-N16R8, OV3660, RC522, ST7789):** **Chưa kiểm thử trên phần cứng thật** (chỉ mới hoàn thiện mã nguồn firmware, sơ đồ nối dây và biên dịch kiểm tra trước khi đấu nối thực tế).
 
 ---

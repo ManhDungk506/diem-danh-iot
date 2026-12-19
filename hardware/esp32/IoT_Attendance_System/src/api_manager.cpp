@@ -33,7 +33,7 @@ ApiPingResult api_ping_server() {
     res.ok = false;
 
     if (!wifi_is_connected()) {
-        res.message = "Mat ket noi Wi-Fi";
+        res.message = "Mất kết nối Wi-Fi";
         return res;
     }
 
@@ -50,19 +50,21 @@ ApiPingResult api_ping_server() {
         if (!err) {
             res.ok = doc["online"] | false;
             res.active_session_code = doc["active_session_code"] | "";
+            res.class_code = doc["class_code"] | "";
+            res.active_count = doc["active_count"] | 0;
             res.subject_name = doc["subject_name"] | "";
             res.message = doc["message"] | "OK";
         } else {
-            res.message = "Loi doc JSON phan hoi ping";
+            res.message = "Lỗi đọc JSON phản hồi ping";
         }
     } else {
-        res.message = "Loi ket noi server (HTTP " + String(code) + ")";
+        res.message = "Lỗi kết nối server (HTTP " + String(code) + ")";
     }
     http.end();
     return res;
 }
 
-ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_buf, size_t jpeg_len) {
+ApiVerifyResult api_verify_attendance(const String& mssv, const String& uid, const uint8_t* jpeg_buf, size_t jpeg_len) {
     ApiVerifyResult res;
     res.network_ok = false;
     res.success = false;
@@ -72,13 +74,13 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
 
     if (!wifi_ensure_connected()) {
         res.status = "wifi_error";
-        res.message = "Mat ket noi Wi-Fi";
+        res.message = "Mất kết nối Wi-Fi";
         return res;
     }
 
     if (!jpeg_buf || jpeg_len == 0) {
         res.status = "camera_error";
-        res.message = "Du lieu anh JPEG rong";
+        res.message = "Dữ liệu ảnh JPEG rỗng";
         return res;
     }
 
@@ -86,7 +88,7 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
     uint16_t port = 8000;
     if (!parse_server_url(host, port)) {
         res.status = "config_error";
-        res.message = "URL server khong hop le";
+        res.message = "URL server không hợp lệ";
         return res;
     }
 
@@ -94,7 +96,7 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
     client.setTimeout(HTTP_TIMEOUT_MS / 1000);
     if (!client.connect(host.c_str(), port)) {
         res.status = "server_unreachable";
-        res.message = "Khong ket noi duoc toi " + host + ":" + String(port);
+        res.message = "Không kết nối được tới " + host + ":" + String(port);
         return res;
     }
 
@@ -104,6 +106,9 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
     String part_mssv = "--" + boundary + "\r\n"
         "Content-Disposition: form-data; name=\"mssv\"\r\n\r\n" +
         mssv + "\r\n";
+
+    part_mssv += "--" + boundary + "\r\n"
+        "Content-Disposition: form-data; name=\"card_uid\"\r\n\r\n" + uid + "\r\n";
 
     String part_dev = "--" + boundary + "\r\n"
         "Content-Disposition: form-data; name=\"device_code\"\r\n\r\n" +
@@ -155,7 +160,7 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
     if (!client.available()) {
         client.stop();
         res.status = "timeout";
-        res.message = "Het thoi gian cho phan hoi tu server";
+        res.message = "Hết thời gian chờ phản hồi từ server";
         return res;
     }
 
@@ -189,7 +194,7 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
 
     if (res.http_code != 200) {
         res.status = "http_error";
-        res.message = "Server tra ve ma loi HTTP " + String(res.http_code);
+        res.message = "Server trả về mã lỗi HTTP " + String(res.http_code);
         return res;
     }
 
@@ -197,7 +202,7 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const uint8_t* jpeg_bu
     DeserializationError err = deserializeJson(doc, body);
     if (err) {
         res.status = "json_error";
-        res.message = "Loi phan tich JSON tu server";
+        res.message = "Lỗi phân tích JSON từ server";
         return res;
     }
 

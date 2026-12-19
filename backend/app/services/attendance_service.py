@@ -3,7 +3,7 @@ import base64
 import logging
 import cv2
 import numpy as np
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Dict, Any, Optional, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -13,7 +13,8 @@ from app.models.student import Student
 from app.models.face_profile import FaceProfile
 from app.models.attendance_session import AttendanceSession
 from app.models.attendance import AttendanceRecord
-from app.models.enrollment import Enrollment
+from app.schemas.student import normalize_uid
+from app.services.session_service import roster, session_status, open_now, local_now
 from app.models.device import Device
 from app.models.verification_log import VerificationLog
 from app.ai.face_verifier import FaceVerifier
@@ -31,7 +32,7 @@ VERIFICATION_ATTEMPTS: Dict[Tuple[int, int], Dict[str, Any]] = {}
 class AttendanceService:
     def __init__(self, db: Session, verifier: Optional[FaceVerifier] = None):
         self.db = db
-        self.verifier = verifier or FaceVerifier()
+        self.verifier = verifier
 
     def check_lockout(self, student_id: int, session_id: int) -> Tuple[bool, int, int]:
         """
@@ -117,22 +118,15 @@ class AttendanceService:
                     "message": "Không tìm thấy buổi học tương ứng."
                 }
                 
-            if session.status != "active":
+            if session_status(session, local_now()) != "active":
                 return {
                     "is_valid": False,
                     "mssv": cleaned_mssv,
                     "student_name": student.full_name,
-                    "message": f"Buổi học hiện tại không mở điểm danh (trạng thái: {session.status})."
+                    "message": f"Buổi học hiện tại không mở điểm danh (trạng thái: {session_status(session, local_now())})."
                 }
                 
-            # Kiểm tra sinh viên có trong lớp hoặc học phần không
-            enrolled = self.db.query(Enrollment).filter(
-                Enrollment.student_id == student.id,
-                (Enrollment.class_id == session.class_id) | (Enrollment.subject_id == session.subject_id)
-            ).first()
-            
-            # Hoặc lớp của sinh viên khớp trực tiếp với class_id của buổi học
-            if not enrolled and student.class_id != session.class_id:
+            if not roster(self.db, session).filter(Student.id == student.id).first():
                 return {
                     "is_valid": False,
                     "mssv": cleaned_mssv,
@@ -169,16 +163,17 @@ class AttendanceService:
             "message": "Mã sinh viên hợp lệ. Sẵn sàng xác minh khuôn mặt."
         }
 
-    def get_active_session(self, session_id: Optional[int] = None) -> Optional[AttendanceSession]:
-        """Lấy buổi học theo session_id hoặc tự động lấy buổi học đang active gần nhất."""
+    def get_active_session(self, session_id=None, student=None):
+        query = self.db.query(AttendanceSession).filter(open_now(local_now()))
         if session_id is not None:
-            return self.db.query(AttendanceSession).filter(AttendanceSession.id == session_id).first()
-        return (
-            self.db.query(AttendanceSession)
-            .filter(AttendanceSession.status == "active")
-            .order_by(AttendanceSession.start_time.desc(), AttendanceSession.id.desc())
-            .first()
-        )
+            return query.filter_by(id=session_id).first()
+        # Simultaneous classes share the reader. Resolve the class before face verification.
+        sessions = query.order_by(AttendanceSession.id).all()
+        if student:
+            for session in sessions:
+                if roster(self.db, session).filter(Student.id == student.id).first():
+                    return session
+        return sessions[0] if sessions else None
 
     @staticmethod
     def _decode_image_bytes(img_bytes: bytes) -> Optional[np.ndarray]:
@@ -239,10 +234,24 @@ class AttendanceService:
         session_id: Optional[int] = None,
         device_code: str = "DEV_ESP32_S3",
         request_id: Optional[str] = None,
+        card_uid: str = "",
     ) -> AttendanceVerifyResponse:
         """Xác minh điểm danh từ ESP32-S3 gửi MSSV + ảnh JPEG multipart."""
         overall_start = time.perf_counter()
         query_img = self._decode_image_bytes(image_bytes)
+        try:
+            uid = normalize_uid(card_uid)
+        except ValueError:
+            uid = None
+            raw_mssv = ""
+        bound = self.db.query(Student).filter_by(card_uid=uid).first() if uid else None
+        if bound:
+            raw_mssv = bound.mssv
+        else:
+            # Legacy cards may use block 4 only while the student has no assigned UID.
+            legacy = self.db.query(Student).filter_by(mssv=raw_mssv.strip()).first()
+            if legacy and legacy.card_uid:
+                raw_mssv = ""
         req_id = request_id or f"ESP32_{int(time.time() * 1000)}"
         return self.verify_attendance_from_image(
             raw_mssv=raw_mssv,
@@ -281,7 +290,7 @@ class AttendanceService:
 
         # 1. Tra cứu MSSV và Session
         student = self.db.query(Student).filter(Student.mssv == clean_mssv).first()
-        session = self.get_active_session(session_id)
+        session = self.get_active_session(session_id, student)
         device = self.db.query(Device).filter(Device.device_code == device_code).first()
         device_id = device.id if device else None
 
@@ -295,7 +304,8 @@ class AttendanceService:
                 success=False,
                 result_code="STUDENT_NOT_FOUND",
                 mssv=clean_mssv,
-                failure_reason=f"Không tìm thấy sinh viên có MSSV: {clean_mssv}",
+                failure_reason=(f"Không tìm thấy sinh viên có MSSV: {clean_mssv}" if clean_mssv
+                                else "UID thẻ chưa đăng ký hoặc không khớp với hồ sơ."),
                 processing_time_ms=round((time.perf_counter() - overall_start) * 1000, 2),
                 device_state=dev_state,
                 remaining_attempts=settings.MAX_VERIFICATION_ATTEMPTS
@@ -316,7 +326,7 @@ class AttendanceService:
                 remaining_attempts=settings.MAX_VERIFICATION_ATTEMPTS
             )
         
-        if not session or session.status != "active":
+        if not session or session_status(session, local_now()) != "active":
             dev_state = LCDSimulator.render_state(clean_mssv, student_name, "SESSION_CLOSED")
             return AttendanceVerifyResponse(
                 success=False,
@@ -329,6 +339,16 @@ class AttendanceService:
                 remaining_attempts=settings.MAX_VERIFICATION_ATTEMPTS
             )
             
+        if not roster(self.db, session).filter(Student.id == student.id).first():
+            return AttendanceVerifyResponse(
+                success=False, result_code="NOT_IN_CLASS", mssv=clean_mssv,
+                student_name=student_name, session_code=session.session_code,
+                failure_reason="Sinh viên không thuộc lớp của buổi học này.",
+                processing_time_ms=round((time.perf_counter() - overall_start) * 1000, 2),
+                device_state=LCDSimulator.render_state(clean_mssv, student_name, "NOT_IN_CLASS"),
+                remaining_attempts=settings.MAX_VERIFICATION_ATTEMPTS
+            )
+
         # Kiểm tra đã điểm danh trước đó chưa
         existing_att = self.db.query(AttendanceRecord).filter(
             AttendanceRecord.session_id == session.id,
@@ -396,6 +416,7 @@ class AttendanceService:
             )
             
         # 4. Gọi Module AI Face Verifier
+        self.verifier = self.verifier or FaceVerifier()
         ai_res = self.verifier.verify(query_img, face_profile.embedding)
         result_code = ai_res["result_code"]
         score = ai_res["score"]
@@ -438,7 +459,17 @@ class AttendanceService:
             )
             
         # 6. Xác minh THÀNH CÔNG -> Ghi nhận điểm danh trong Transaction với ràng buộc UNIQUE
-        now_dt = datetime.now()
+        # Re-check after inference in case the lecturer closed attendance during the scan.
+        self.db.refresh(session, with_for_update=True)
+        now_dt = local_now()
+        if session_status(session, now_dt) != "active":
+            return AttendanceVerifyResponse(
+                success=False, result_code="SESSION_CLOSED", mssv=clean_mssv,
+                student_name=student_name, failure_reason="Buổi học đã đóng điểm danh.",
+                processing_time_ms=round((time.perf_counter() - overall_start) * 1000, 2),
+                device_state=LCDSimulator.render_state(clean_mssv, student_name, "SESSION_CLOSED"),
+                remaining_attempts=rem_attempts
+            )
         try:
             attendance_record = AttendanceRecord(
                 session_id=session.id,

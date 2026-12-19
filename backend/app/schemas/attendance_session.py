@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict
-from typing import Optional
+from typing import Optional, Literal
 from datetime import datetime
 
 class SessionBase(BaseModel):
@@ -15,11 +15,15 @@ class SessionCreate(SessionBase):
     pass
 
 class SessionStatusUpdate(BaseModel):
-    status: str # 'pending', 'active', 'closed'
+    status: Literal["closed"]
+    confirm_incomplete: bool = False
 
 class SessionResponse(SessionBase):
     id: int
     created_at: Optional[datetime] = None
+    class_code: Optional[str] = None
+    subject_code: Optional[str] = None
+    closes_at: Optional[datetime] = None
     class_name: Optional[str] = None
     subject_name: Optional[str] = None
     lecturer_name: Optional[str] = None

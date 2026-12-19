@@ -59,7 +59,7 @@ RfidReadResult rfid_poll_card() {
     );
     if (status != MFRC522::STATUS_OK) {
         res.status = RfidStatus::AUTH_ERROR;
-        res.error_message = String("Loi xac thuc the: ") + mfrc522->GetStatusCodeName(status);
+        res.error_message = String("Lỗi xác thực thẻ: ") + mfrc522->GetStatusCodeName(status);
         mfrc522->PICC_HaltA();
         mfrc522->PCD_StopCrypto1();
         return res;
@@ -73,7 +73,7 @@ RfidReadResult rfid_poll_card() {
 
     if (status != MFRC522::STATUS_OK) {
         res.status = RfidStatus::READ_ERROR;
-        res.error_message = String("Loi doc block the: ") + mfrc522->GetStatusCodeName(status);
+        res.error_message = String("Lỗi đọc block thẻ: ") + mfrc522->GetStatusCodeName(status);
         return res;
     }
 
@@ -89,7 +89,7 @@ RfidReadResult rfid_poll_card() {
 
     if (raw_mssv.length() < 4) {
         res.status = RfidStatus::EMPTY_OR_INVALID;
-        res.error_message = "The trang hoac chua ghi MSSV hop le (UID: " + res.uid + ")";
+        res.error_message = "Thẻ trắng hoặc chưa ghi MSSV hợp lệ (UID: " + res.uid + ")";
         return res;
     }
 

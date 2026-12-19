@@ -60,6 +60,9 @@ class ESP32StatusResponse(BaseModel):
     online: bool
     active_session_id: Optional[int] = None
     active_session_code: Optional[str] = None
+    class_code: Optional[str] = None
+    class_name: Optional[str] = None
+    active_count: int = 0
     subject_name: Optional[str] = None
     message: str
 

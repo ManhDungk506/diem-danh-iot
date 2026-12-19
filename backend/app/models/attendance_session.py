@@ -7,6 +7,7 @@ class AttendanceSession(Base):
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     session_code = Column(String(50), unique=True, index=True, nullable=False)
+    schedule_id = Column(Integer, ForeignKey("course_schedules.id"), nullable=True, index=True)
     class_id = Column(Integer, ForeignKey("classes.id", ondelete="SET NULL"), nullable=True)
     subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
     lecturer_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)

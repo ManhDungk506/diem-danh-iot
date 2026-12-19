@@ -1,7 +1,7 @@
 #pragma once
 
 // ============================================================================
-// SƠ ĐỒ CHÂN GPIO CHO ESP32-S3-N16R8 + OV3660 + RC522 + ST7789 (240x240)
+// SƠ ĐỒ CHÂN GPIO CHO ESP32-S3-N16R8 + OV3660 + RC522 + TFT (320x480)
 // LƯU Ý QUAN TRỌNG:
 // - Tuyệt đối KHÔNG dùng GPIO 26..37 trên N16R8 (đã dùng cho Flash & Octal PSRAM).
 // - Tránh GPIO 19, 20 (USB D-/D+) và GPIO 43, 44 (UART0 Serial).
@@ -32,7 +32,7 @@
 #define CAM_PIN_PCLK   13
 
 // ----------------------------------------------------------------------------
-// 2. BUS SPI DÙNG CHUNG CHO MÀN HÌNH TFT ST7789 & ĐẦU ĐỌC THẺ RC522
+// 2. BUS SPI DÙNG CHUNG CHO MÀN HÌNH TFT & ĐẦU ĐỌC THẺ RC522
 // (Tách hoàn toàn khỏi các chân Camera 4..18 và PSRAM 26..37)
 // ----------------------------------------------------------------------------
 #define SHARED_SPI_SCK   14
@@ -40,16 +40,16 @@
 #define SHARED_SPI_MISO  47
 
 // ----------------------------------------------------------------------------
-// 3. MÀN HÌNH TFT ST7789 1.54" 240x240 (SPI)
-// Lưu ý: Nhiều màn ST7789 1.54" loại 7 chân KHÔNG có chân CS -> đặt TFT_PIN_CS = -1
+// 3. MÀN HÌNH TFT 480x320, lắp dọc 320x480 (SPI)
+// Lưu ý: Nhiều màn TFT loại 7 chân KHÔNG có chân CS -> đặt TFT_PIN_CS = -1
 //        Nếu màn loại 8 chân có chân CS -> nối vào GPIO 38 và giữ TFT_PIN_CS = 38.
 // ----------------------------------------------------------------------------
-#define TFT_PIN_CS       38   // Đặt -1 nếu module ST7789 không có chân CS
+#define TFT_PIN_CS       38   // Đặt -1 nếu module TFT không có chân CS
 #define TFT_PIN_DC       39   // Data/Command (DC / RS / A0)
 #define TFT_PIN_RST      40   // Reset (RES / RST)
 #define TFT_PIN_BLK      41   // Backlight (BLK / LED), kéo mức HIGH để bật đèn nền
-#define TFT_WIDTH       240
-#define TFT_HEIGHT      240
+#define TFT_WIDTH       320
+#define TFT_HEIGHT      480
 
 // ----------------------------------------------------------------------------
 // 4. ĐẦU ĐỌC THẺ NFC/RFID RC522 (SPI - Dùng nguồn 3.3V, KHÔNG cấp 5V!)

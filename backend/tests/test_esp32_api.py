@@ -1,6 +1,7 @@
 import io
 import pytest
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.services.session_service import local_now
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -41,13 +42,13 @@ def esp32_client():
     db.add(st)
     db.commit()
 
-    now = datetime.now()
+    now = local_now()
     ses = AttendanceSession(
         session_code="SES_ESP32_TEST",
         class_id=cls.id,
         subject_id=sub.id,
         lecturer_id=1,
-        start_time=now - timedelta(hours=1),
+        start_time=now - timedelta(minutes=5),
         end_time=now + timedelta(hours=2),
         status="active",
     )
@@ -61,10 +62,15 @@ def esp32_client():
             pass
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as client:
+    # Do not run the application lifespan against the configured production DB.
+    client = TestClient(app)
+    try:
         yield client
-    app.dependency_overrides.clear()
-    db.close()
+    finally:
+        client.close()
+        app.dependency_overrides.pop(get_db)
+        db.close()
+        engine.dispose()
 
 
 def test_esp32_status_returns_active_session(esp32_client):

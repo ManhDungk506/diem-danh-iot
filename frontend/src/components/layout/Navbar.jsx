@@ -13,19 +13,19 @@ export default function Navbar() {
   };
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-20">
+    <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-20">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
           <Cpu className="w-6 h-6" />
         </div>
         <div>
-          <h1 className="font-bold text-slate-800 text-lg leading-tight">Hệ Thống Điểm Danh Sinh Viên IoT & AI</h1>
-          <p className="text-xs text-slate-500">QR Code • Xác minh Khuôn mặt AI • Thiết bị IoT</p>
+          <h1 className="font-bold text-slate-800 text-sm sm:text-lg leading-tight">Hệ Thống Điểm Danh Sinh Viên IoT & AI</h1>
+          <p className="hidden sm:block text-xs text-slate-500">QR Code • Xác minh Khuôn mặt AI • Thiết bị IoT</p>
         </div>
       </div>
 
       <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-sm">
+        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-sm">
           <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">
             {user.role === 'admin' ? <Shield className="w-4 h-4" /> : <UserIcon className="w-4 h-4" />}
           </div>

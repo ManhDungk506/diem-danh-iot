@@ -1,3 +1,4 @@
+from app.api.deps import require_admin
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
@@ -6,7 +7,6 @@ from app.db.database import get_db
 from app.models.class_model import ClassModel
 from app.models.student import Student
 from app.schemas.class_schema import ClassCreate, ClassResponse
-from app.api.deps import get_current_user
 
 router = APIRouter(prefix="/classes", tags=["Classes"])
 
@@ -28,7 +28,7 @@ def get_classes(db: Session = Depends(get_db)):
         })
     return result
 
-@router.post("", response_model=ClassResponse)
+@router.post("", dependencies=[Depends(require_admin)], response_model=ClassResponse)
 def create_class(class_in: ClassCreate, db: Session = Depends(get_db)):
     """Tạo mới một lớp học."""
     existing = db.query(ClassModel).filter(ClassModel.class_code == class_in.class_code).first()

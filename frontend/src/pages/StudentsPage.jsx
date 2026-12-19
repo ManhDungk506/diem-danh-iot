@@ -1,291 +1,159 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { 
-  Users, 
-  Search, 
-  Plus, 
-  CheckCircle2, 
-  AlertCircle, 
-  Eye, 
-  Camera, 
-  Trash2, 
-  RefreshCw 
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Camera, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import ManagementDialog from '../components/ManagementDialog';
+import { authService } from '../services/authService';
 import { studentService } from '../services/studentService';
 import { sessionService } from '../services/sessionService';
+import { errorText } from '../services/scheduleUtils';
 
 export default function StudentsPage() {
-  const [students, setStudents] = useState([]);
+  const [params, setParams] = useSearchParams();
+  const classId = Number(params.get('class'));
+  const admin = authService.getCurrentUser()?.role === 'admin';
   const [classes, setClasses] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [students, setStudents] = useState([]);
   const [search, setSearch] = useState('');
-  const [selectedClass, setSelectedClass] = useState('');
-
-  // Modal tạo mới sinh viên
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [newMssv, setNewMssv] = useState('');
-  const [newFullName, setNewFullName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newClassId, setNewClassId] = useState('');
-  const [modalError, setModalError] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const [resStudents, resClasses] = await Promise.all([
-        studentService.getStudents({ search, class_id: selectedClass || undefined }),
-        sessionService.getClasses()
-      ]);
-      setStudents(resStudents.data);
-      setClasses(resClasses.data);
-    } catch (err) {
-      console.error('Lỗi nạp danh sách sinh viên:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [editing, setEditing] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const selected = classes.find(c => c.id === classId);
 
   useEffect(() => {
-    fetchData();
-  }, [search, selectedClass]);
-
-  const handleCreateStudent = async (e) => {
-    e.preventDefault();
-    setModalError(null);
-    setSubmitting(true);
-    try {
-      await studentService.createStudent({
-        mssv: newMssv.trim(),
-        full_name: newFullName.trim(),
-        email: newEmail.trim(),
-        class_id: newClassId ? parseInt(newClassId, 10) : null,
-        status: 'active'
-      });
-      setIsAddModalOpen(false);
-      setNewMssv('');
-      setNewFullName('');
-      setNewEmail('');
-      setNewClassId('');
-      fetchData();
-    } catch (err) {
-      setModalError(err.response?.data?.detail?.message || err.response?.data?.detail || 'Lỗi tạo sinh viên.');
-    } finally {
-      setSubmitting(false);
+    let current = true;
+    async function load() {
+      const { data } = await sessionService.getClasses();
+      const size = data.find(c => c.id === classId)?.student_count || 0;
+      const rows = classId ? await studentService.getStudents({ class_id: classId, limit: size + 1 }) : null;
+      if (current) {
+        setError('');
+        setClasses(data);
+        setStudents(rows?.data || []);
+      }
     }
-  };
+    load().catch(err => current && setError(errorText(err))).finally(() => current && setLoading(false));
+    return () => { current = false; };
+  }, [classId, revision]);
 
+  function openClass(id) {
+    setLoading(true);
+    setSearch('');
+    setParams(id ? { class: id } : {});
+  }
+
+  const matches = value => value.toLowerCase().includes(search.trim().toLowerCase());
+  const filtered = students.filter(s => matches([s.mssv, s.full_name, s.card_uid].join(' ')));
+  const close = () => { setEditing(null); setError(''); };
+
+  async function save(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setSaving(true);
+    try {
+      if (!selected) await sessionService.createClass(data);
+      else if (editing.id) await studentService.updateStudent(editing.id, data);
+      else await studentService.createStudent({ ...data, class_id: classId });
+      close();
+      setSearch('');
+      setRevision(n => n + 1);
+    } catch (err) {
+      setError(errorText(err));
+    } finally { setSaving(false); }
+  }
+
+  async function remove(student) {
+    if (!window.confirm('Xóa ' + student.full_name + ' (' + student.mssv + '), hồ sơ khuôn mặt và lịch sử điểm danh của sinh viên này?')) return;
+    try {
+      await studentService.deleteStudent(student.id);
+      setRevision(n => n + 1);
+    } catch (err) { setError(errorText(err)); }
+  }
+
+  const action = selected ? 'Thêm sinh viên' : 'Thêm lớp';
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="space-y-5">
+      {classId > 0 && <button className="flex items-center gap-2 text-blue-700 text-sm" onClick={() => openClass()}>
+        <ArrowLeft size={16}/> Danh sách lớp
+      </button>}
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">Quản Lý Danh Sách Sinh Viên</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Tra cứu thông tin, đăng ký hồ sơ khuôn mặt AI và quản lý liên kết lớp học.
-          </p>
+          <h2 className="text-2xl font-bold">{selected ? selected.class_name : 'Quản lý lớp và sinh viên'}</h2>
+          <p className="text-sm mt-1 text-slate-500">{selected
+            ? [selected.class_code, selected.academic_year, students.length + ' sinh viên'].join(' · ')
+            : 'Chọn một lớp để xem danh sách sinh viên và tình trạng đăng ký khuôn mặt.'}</p>
         </div>
-        <button
-          onClick={() => setIsAddModalOpen(true)}
-          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs flex items-center gap-2 shadow-md shadow-blue-600/20 self-start transition-all"
-        >
-          <Plus className="w-4 h-4" /> Thêm Sinh Viên Mới
-        </button>
+        {admin && !loading && <button className="btn primary" onClick={() => { setError(''); setEditing({}); }}>
+          <Plus size={17}/>{action}
+        </button>}
       </div>
-
-      {/* Bộ lọc và Tìm kiếm */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-col md:flex-row items-center gap-3">
-        <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Tìm theo MSSV hoặc họ tên sinh viên..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+      <input type="search" className="control max-w-lg" value={search} onChange={e => setSearch(e.target.value)}
+        placeholder={selected ? 'Tìm theo MSSV, họ tên hoặc UID thẻ' : 'Tìm theo mã lớp hoặc tên lớp'}/>
+      {!editing && error && <p className="error">{error}</p>}
+      {loading ? <p>Đang tải…</p> : !selected ? (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {classes.filter(c => matches(c.class_code + ' ' + c.class_name)).map(c => (
+            <button key={c.id} onClick={() => openClass(c.id)}
+              className="panel text-left p-5 hover:border-blue-400 cursor-pointer flex flex-col gap-3">
+              <span className="flex items-center justify-between w-full text-blue-700 font-bold text-sm">
+                {c.class_code}<ArrowRight size={17}/>
+              </span>
+              <span className="font-semibold flex-1">{c.class_name}</span>
+              <span className="flex items-center gap-2 text-sm text-slate-500">
+                <Users size={16}/>{c.student_count} sinh viên · {c.academic_year}
+              </span>
+            </button>
+          ))}
+          {!classes.some(c => matches(c.class_code + ' ' + c.class_name)) && <p>Không tìm thấy lớp.</p>}
         </div>
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <select
-            value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="w-full md:w-auto px-3.5 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">-- Tất cả lớp học --</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>{c.class_code} - {c.class_name}</option>
-            ))}
-          </select>
-          <button
-            onClick={fetchData}
-            title="Làm mới danh sách"
-            className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Bảng danh sách sinh viên */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-100">
-              <tr>
-                <th className="py-3.5 px-4">MSSV</th>
-                <th className="py-3.5 px-4">Họ và Tên</th>
-                <th className="py-3.5 px-4">Email</th>
-                <th className="py-3.5 px-4">Lớp Sinh Hoạt</th>
-                <th className="py-3.5 px-4">Khuôn mặt AI</th>
-                <th className="py-3.5 px-4">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right">Thao tác</th>
+      ) : (
+        <div className="panel overflow-x-auto">
+          <table className="data-table">
+            <thead><tr><th>MSSV</th><th>Họ và tên</th><th>UID thẻ</th><th>Khuôn mặt</th><th>Thao tác</th></tr></thead>
+            <tbody>{filtered.map(s => (
+              <tr key={s.id}>
+                <td className="font-mono">{s.mssv}</td>
+                <td><Link className="font-semibold hover:text-blue-700" to={'/students/' + s.id}>{s.full_name}</Link>
+                  <p className="text-xs text-slate-500 mt-1">{s.email}</p></td>
+                <td className="font-mono">{s.card_uid || '—'}</td>
+                <td className={s.has_face_registered ? 'text-emerald-700' : 'text-amber-700'}>
+                  {s.has_face_registered ? 'Đã đăng ký' : 'Chưa đăng ký'}
+                </td>
+                <td><div className="flex gap-3 text-blue-700 whitespace-nowrap">
+                  <Link to={'/students/' + s.id} className="flex items-center gap-1">
+                    <Camera size={16}/>{admin ? (s.has_face_registered ? 'Đổi ảnh' : 'Đăng ký ảnh') : 'Chi tiết'}
+                  </Link>
+                  {admin && <>
+                    <button title="Sửa sinh viên" onClick={() => { setEditing(s); setError(''); }}><Pencil size={16}/></button>
+                    <button title="Xóa sinh viên" className="text-rose-600" onClick={() => remove(s)}><Trash2 size={16}/></button>
+                  </>}
+                </div></td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {loading ? (
-                <tr>
-                  <td colSpan="7" className="text-center py-10 text-slate-400">
-                    Đang nạp danh sách sinh viên...
-                  </td>
-                </tr>
-              ) : students.length > 0 ? (
-                students.map((st) => (
-                  <tr key={st.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{st.mssv}</td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-800">{st.full_name}</td>
-                    <td className="py-3.5 px-4 text-slate-500">{st.email}</td>
-                    <td className="py-3.5 px-4">
-                      {st.class_code ? (
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-medium text-[11px]">
-                          {st.class_code}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 italic">Chưa xếp lớp</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      {st.has_face_registered ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <CheckCircle2 className="w-3 h-3" /> Đã đăng ký
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[10px] bg-amber-50 text-amber-700 border border-amber-200">
-                          <AlertCircle className="w-3 h-3" /> Chưa đăng ký
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="capitalize font-medium text-[11px] text-slate-600">
-                        {st.status === 'active' ? 'Hoạt động' : 'Tạm khóa'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <Link
-                        to={`/students/${st.id}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs border border-blue-200 transition-colors"
-                      >
-                        <Camera className="w-3.5 h-3.5" />
-                        {st.has_face_registered ? 'Xem / Đổi Ảnh' : 'Đăng Ký Ảnh AI'}
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan="7" className="text-center py-10 text-slate-400">
-                    Không tìm thấy sinh viên nào phù hợp với điều kiện tìm kiếm.
-                  </td>
-                </tr>
-              )}
-            </tbody>
+            ))}</tbody>
           </table>
-        </div>
-      </div>
-
-      {/* Modal Thêm Sinh Viên */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
-            <h3 className="text-lg font-bold text-slate-800 mb-1">Thêm Sinh Viên Mới</h3>
-            <p className="text-xs text-slate-500 mb-4">Điền đầy đủ thông tin để cấp hồ sơ sinh viên.</p>
-
-            {modalError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs">
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateStudent} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Mã số sinh viên (MSSV) *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ví dụ: 22123470"
-                  value={newMssv}
-                  onChange={(e) => setNewMssv(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Họ và Tên *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ví dụ: Nguyễn Văn Hoàng"
-                  value={newFullName}
-                  onChange={(e) => setNewFullName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Email sinh viên *</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="hoang.nv@st.university.edu.vn"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Lớp sinh hoạt</label>
-                <select
-                  value={newClassId}
-                  onChange={(e) => setNewClassId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                >
-                  <option value="">-- Chọn lớp học --</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>{c.class_code} - {c.class_name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-md shadow-blue-600/30 disabled:opacity-50"
-                >
-                  {submitting ? 'Đang tạo...' : 'Lưu Sinh Viên'}
-                </button>
-              </div>
-            </form>
-          </div>
+          {!filtered.length && <p className="text-center py-10 text-slate-500">Không có sinh viên phù hợp.</p>}
         </div>
       )}
+      {editing && <ManagementDialog title={editing.id ? 'Sửa sinh viên' : action} onClose={close}>
+        <form className="grid gap-4" onSubmit={save}>
+          {selected ? <>
+            <p className="text-sm text-blue-700">{selected.class_code} · {selected.class_name}</p>
+            <label className="field">MSSV<input required className="control" name="mssv" defaultValue={editing.mssv}
+              pattern="[A-Za-z0-9_\-]{4,20}" title="4–20 chữ cái, chữ số, gạch ngang hoặc gạch dưới"/></label>
+            <label className="field">Họ và tên<input required maxLength={100} className="control" name="full_name" defaultValue={editing.full_name}/></label>
+            <label className="field">Email<input required type="email" maxLength={100} className="control" name="email" defaultValue={editing.email}/></label>
+            <label className="field">UID thẻ (tùy chọn)<input name="card_uid" className="control" defaultValue={editing.card_uid || ''}
+              placeholder="Ví dụ 04:AB:12:CD"/></label>
+          </> : <>
+            <label className="field">Mã lớp<input name="class_code" className="control" required maxLength={30}/></label>
+            <label className="field">Tên lớp<input name="class_name" className="control" required maxLength={100}/></label>
+            <label className="field">Niên khóa<input name="academic_year" className="control" required maxLength={20} placeholder="2026–2030"/></label>
+          </>}
+          {error && <p className="error">{error}</p>}
+          <button disabled={saving} className="btn primary">{saving ? 'Đang lưu…' : 'Lưu thông tin'}</button>
+        </form>
+      </ManagementDialog>}
     </div>
   );
 }

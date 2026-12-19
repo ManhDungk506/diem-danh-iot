@@ -9,7 +9,7 @@ export default function Layout() {
       <Navbar />
       <div className="flex flex-1">
         <Sidebar />
-        <main className="flex-1 p-8 overflow-y-auto max-w-7xl mx-auto w-full">
+        <main className="flex-1 min-w-0 p-3 lg:p-7 overflow-y-auto max-w-7xl mx-auto w-full">
           <Outlet />
         </main>
       </div>

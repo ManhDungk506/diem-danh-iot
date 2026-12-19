@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { 
   User, 
@@ -7,11 +7,9 @@ import {
   CheckCircle2, 
   AlertCircle, 
   ArrowLeft, 
-  RefreshCw, 
-  Cpu, 
-  ShieldCheck,
-  Play
+  RefreshCw
 } from 'lucide-react';
+import { authService } from '../services/authService';
 import { studentService } from '../services/studentService';
 import { useWebcam } from '../hooks/useWebcam';
 
@@ -29,25 +27,28 @@ export default function StudentDetailPage() {
   const [actionMessage, setActionMessage] = useState(null);
 
   // Webcam hook
-  const { videoRef, isActive, startCamera, stopCamera, captureFrame } = useWebcam();
+  const { videoRef, error: cameraError, isActive, startCamera, stopCamera, captureFrame } = useWebcam();
   const [webcamSnapshot, setWebcamSnapshot] = useState(null);
 
-  const fetchStudentDetail = async () => {
+  const fetchStudentDetail = useCallback(async () => {
     try {
-      setLoading(true);
-      setError(null);
       const res = await studentService.getStudent(id);
       setStudent(res.data);
-    } catch (err) {
+      setError(null);
+    } catch {
       setError('Không thể tải thông tin sinh viên.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     fetchStudentDetail();
-  }, [id]);
+  }, [fetchStudentDetail]);
+
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   // Xử lý chọn file ảnh từ máy
   const handleFileChange = (e) => {
@@ -137,7 +138,7 @@ export default function StudentDetailPage() {
       {/* Header & Back */}
       <div className="flex items-center justify-between">
         <Link
-          to="/students"
+          to={student.class_id ? `/students?class=${student.class_id}` : "/students"}
           className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1.5"
         >
           <ArrowLeft className="w-4 h-4" /> Danh sách sinh viên
@@ -162,7 +163,7 @@ export default function StudentDetailPage() {
             </div>
             <div>
               <h2 className="text-xl font-bold text-slate-900">{student.full_name}</h2>
-              <p className="text-xs text-slate-500 font-mono">MSSV: {student.mssv}</p>
+              <p className="text-xs text-slate-500 font-mono">MSSV: {student.mssv} · UID: {student.card_uid || 'Chưa gán'}</p>
             </div>
           </div>
 
@@ -200,7 +201,7 @@ export default function StudentDetailPage() {
             {student.has_face_registered ? 'Vector đặc trưng tham chiếu đã sẵn sàng để đối chiếu khi quét thẻ.' : 'Cần đăng ký ảnh mẫu để AI nhận diện khi điểm danh.'}
           </p>
 
-          <div className="flex flex-col gap-2 w-full">
+          {authService.getCurrentUser()?.role === "admin" && <div className="flex flex-col gap-2 w-full">
             <button
               onClick={() => {
                 setRegisterMode('webcam');
@@ -219,7 +220,7 @@ export default function StudentDetailPage() {
             >
               <Upload className="w-3.5 h-3.5" /> Tải Lên Từ Máy Tính
             </button>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -289,6 +290,7 @@ export default function StudentDetailPage() {
               <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
               <div className="absolute inset-0 border-2 border-dashed border-blue-400/80 rounded-full m-8 pointer-events-none" />
               <button
+                disabled={!isActive}
                 onClick={handleSnapFromWebcam}
                 className="absolute bottom-3 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/40 flex items-center gap-1.5"
               >
@@ -296,6 +298,7 @@ export default function StudentDetailPage() {
               </button>
             </div>
 
+            {cameraError && <p className="error">{cameraError}</p>}
             {webcamSnapshot && (
               <div className="flex flex-col items-center p-4 bg-slate-50 rounded-2xl border border-slate-100">
                 <span className="text-xs font-semibold text-slate-600 mb-2">Ảnh Chụp Từ Webcam:</span>

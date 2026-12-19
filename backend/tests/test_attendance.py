@@ -1,5 +1,6 @@
 import pytest
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.services.session_service import local_now
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -29,13 +30,13 @@ def memory_db():
     db.add(st)
     db.commit()
     
-    now = datetime.now()
+    now = local_now()
     session = AttendanceSession(
         session_code="SES_TEST_ACTIVE",
         class_id=cls.id,
         subject_id=sub.id,
         lecturer_id=1,
-        start_time=now - timedelta(hours=1),
+        start_time=now - timedelta(minutes=5),
         end_time=now + timedelta(hours=2),
         status="active"
     )

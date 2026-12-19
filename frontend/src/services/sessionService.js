@@ -13,8 +13,24 @@ export const sessionService = {
     return api.post('/sessions', data);
   },
 
-  updateStatus(id, status) {
-    return api.patch(`/sessions/${id}/status`, { status });
+  updateStatus(id, status, confirmIncomplete = false) {
+    return api.patch(`/sessions/${id}/status`, { status, confirm_incomplete: confirmIncomplete });
+  },
+
+  getRoster(id) {
+    return api.get(`/sessions/${id}/roster`);
+  },
+
+  getSchedules() {
+    return api.get('/schedules');
+  },
+
+  saveSchedule(data) {
+    return data.id ? api.put(`/schedules/${data.id}`, data) : api.post('/schedules', data);
+  },
+
+  createClass(data) {
+    return api.post('/classes', data);
   },
 
   getClasses() {

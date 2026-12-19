@@ -4,7 +4,9 @@ import base64
 import cv2
 import numpy as np
 from typing import Optional, List, Dict, Any, Tuple
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.exc import IntegrityError
+from app.models.enrollment import Enrollment
 from fastapi import UploadFile
 
 from app.core.config import settings
@@ -25,8 +27,8 @@ class StudentService:
         embedder: Optional[FaceEmbedder] = None
     ):
         self.db = db
-        self.detector = detector or FaceDetector()
-        self.embedder = embedder or FaceEmbedder()
+        self.detector = detector
+        self.embedder = embedder
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
     def get_students(
@@ -43,12 +45,13 @@ class StudentService:
         if class_id:
             query = query.filter(Student.class_id == class_id)
             
-        students = query.offset(skip).limit(limit).all()
+        students = query.options(selectinload(Student.face_profile), selectinload(Student.student_class)).order_by(Student.mssv).offset(skip).limit(limit).all()
         result = []
         for s in students:
             result.append({
                 "id": s.id,
                 "mssv": s.mssv,
+                "card_uid": s.card_uid,
                 "full_name": s.full_name,
                 "email": s.email,
                 "class_id": s.class_id,
@@ -74,40 +77,35 @@ class StudentService:
                 error_code="MSSV_EXISTS",
                 message=f"MSSV {student_in.mssv} đã tồn tại trong hệ thống."
             )
-        new_student = Student(
-            mssv=student_in.mssv,
-            full_name=student_in.full_name,
-            email=student_in.email,
-            class_id=student_in.class_id,
-            status=student_in.status
-        )
-        self.db.add(new_student)
-        self.db.commit()
-        self.db.refresh(new_student)
-        return new_student
+        return self._save(Student(**student_in.model_dump()))
+
+    def _save(self, student: Student) -> Student:
+        if student.class_id is not None and not self.db.get(ClassModel, student.class_id):
+            raise AttendanceException(message="Lớp học không tồn tại.")
+        self.db.add(student)
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            raise AttendanceException(409, "STUDENT_CONFLICT", "MSSV, email hoặc UID thẻ đã được sử dụng.")
+        self.db.refresh(student)
+        return student
 
     def update_student(self, student_id: int, student_in: StudentUpdate) -> Student:
         student = self.get_student_by_id(student_id)
         if not student:
             raise AttendanceException(status_code=404, error_code="NOT_FOUND", message="Không tìm thấy sinh viên.")
             
-        if student_in.full_name is not None:
-            student.full_name = student_in.full_name
-        if student_in.email is not None:
-            student.email = student_in.email
-        if student_in.class_id is not None:
-            student.class_id = student_in.class_id
-        if student_in.status is not None:
-            student.status = student_in.status
-            
-        self.db.commit()
-        self.db.refresh(student)
-        return student
+        for key, value in student_in.model_dump(exclude_unset=True).items():
+            if value is not None or key == "card_uid":
+                setattr(student, key, value)
+        return self._save(student)
 
     def delete_student(self, student_id: int) -> bool:
         student = self.get_student_by_id(student_id)
         if not student:
             return False
+        self.db.query(Enrollment).filter_by(student_id=student.id).delete()
         self.db.delete(student)
         self.db.commit()
         return True
@@ -144,6 +142,8 @@ class StudentService:
             raise AttendanceException(status_code=400, error_code="LOW_QUALITY", message=quality_err)
             
         # 3. Phát hiện khuôn mặt
+        self.detector = self.detector or FaceDetector()
+        self.embedder = self.embedder or FaceEmbedder()
         det_status, face_info, det_err = self.detector.detect_faces(image)
         if det_status != "SUCCESS":
             raise AttendanceException(status_code=400, error_code=det_status, message=det_err)

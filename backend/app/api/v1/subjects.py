@@ -1,3 +1,4 @@
+from app.api.deps import require_admin
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
@@ -13,7 +14,7 @@ def get_subjects(db: Session = Depends(get_db)):
     """Lấy danh sách các môn học / học phần."""
     return db.query(Subject).all()
 
-@router.post("", response_model=SubjectResponse)
+@router.post("", dependencies=[Depends(require_admin)], response_model=SubjectResponse)
 def create_subject(subject_in: SubjectCreate, db: Session = Depends(get_db)):
     """Tạo mới môn học."""
     existing = db.query(Subject).filter(Subject.subject_code == subject_in.subject_code).first()
