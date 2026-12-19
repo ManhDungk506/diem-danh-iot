@@ -17,6 +17,8 @@ from app.models.class_model import ClassModel
 from app.models.subject import Subject
 from app.models.course import Course
 from app.models.student import Student
+from app.models.rfid_card import RfidCard
+from app.core.security import create_access_token
 from app.models.face_profile import FaceProfile
 from app.models.enrollment import Enrollment
 from app.models.attendance_session import AttendanceSession
@@ -143,6 +145,11 @@ def _auth_headers(client: TestClient) -> dict:
 def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env):
     client, db, lecturer, course, dev_s3, students, outsider = lecturer_env
     headers = _auth_headers(client)
+    admin = User(username="admin_test", role="admin", password_hash="unused", full_name="Admin Test", email="admin_workflow@test.edu.vn")
+    db.add(admin)
+    db.add_all(RfidCard(student_id=student.id, card_uid=f"ABCD{int(student.mssv[2:]):04X}") for student in db.query(Student))
+    db.commit()
+    admin_headers = {"Authorization": f"Bearer {create_access_token(subject=admin.username, role='admin')}"}
 
     # 1. Tạo buổi học bắt đầu 5 phút trước (ngưỡng đi muộn = 15 phút -> hiện tại vẫn đúng giờ)
     now = datetime.now()
@@ -165,7 +172,7 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
     res_bind = client.patch(
         f"/api/v1/devices/{dev_s3.id}/session",
         json={"session_id": ses_on_time.id},
-        headers=headers,
+        headers=admin_headers,
     )
     assert res_bind.status_code == 200
     assert res_bind.json()["current_session_code"] == "SES_IOT_B1"
@@ -179,7 +186,7 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
         for mssv in ["SV001", "SV002", "SV004"]:
             r = client.post(
                 "/api/v1/attendance/esp32/verify",
-                data={"mssv": mssv, "device_code": "DEV_ESP32_S3"},
+                data={"mssv": mssv, "device_code": "DEV_ESP32_S3", "card_uid": f"ABCD{int(mssv[2:]):04X}"},
                 files={"image": ("face.jpg", io.BytesIO(b"jpeg"), "image/jpeg")},
             )
             assert r.status_code == 200
@@ -188,7 +195,7 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
         # Sinh viên ngoài lớp (SV999) bị từ chối NOT_IN_CLASS
         r_out = client.post(
             "/api/v1/attendance/esp32/verify",
-            data={"mssv": "SV999", "device_code": "DEV_ESP32_S3"},
+            data={"mssv": "SV999", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD03E7"},
             files={"image": ("face.jpg", io.BytesIO(b"jpeg"), "image/jpeg")},
         )
         assert r_out.json()["success"] is False
@@ -200,13 +207,13 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
 
         r_late = client.post(
             "/api/v1/attendance/esp32/verify",
-            data={"mssv": "SV005", "device_code": "DEV_ESP32_S3"},
+            data={"mssv": "SV005", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0005"},
             files={"image": ("face.jpg", io.BytesIO(b"jpeg"), "image/jpeg")},
         )
         assert r_late.json()["success"] is True
 
     # 2. Kiểm tra Roster KHI BUỔI HỌC ĐANG MỞ: SV003 phải là 'not_attended' (KHÔNG phải 'absent')
-    res_roster_active = client.get(f"/api/v1/sessions/{ses_on_time.id}/roster")
+    res_roster_active = client.get(f"/api/v1/sessions/{ses_on_time.id}/roster", headers=headers)
     assert res_roster_active.status_code == 200
     roster_active = res_roster_active.json()
     assert roster_active["summary"]["total_students"] == 5
@@ -226,7 +233,7 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
     )
     assert res_close.status_code == 200
 
-    res_roster_closed = client.get(f"/api/v1/sessions/{ses_on_time.id}/roster")
+    res_roster_closed = client.get(f"/api/v1/sessions/{ses_on_time.id}/roster", headers=headers)
     roster_closed = res_roster_closed.json()
     assert roster_closed["summary"]["on_time_count"] == 3
     assert roster_closed["summary"]["late_count"] == 1
@@ -237,7 +244,7 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
     assert sv003_closed["attendance_status"] == "absent"
 
     # 4. Kiểm tra xuất CSV toàn bộ buổi học
-    res_csv = client.get(f"/api/v1/reports/session/{ses_on_time.id}/export")
+    res_csv = client.get(f"/api/v1/reports/session/{ses_on_time.id}/export", headers=headers)
     assert res_csv.status_code == 200
     csv_text = res_csv.text
     assert "SV001" in csv_text
@@ -249,6 +256,11 @@ def test_five_student_attendance_roster_on_time_late_pending_absent(lecturer_env
 def test_ambiguous_multiple_active_sessions_requires_device_binding(lecturer_env):
     client, db, lecturer, course, dev_s3, _, _ = lecturer_env
     headers = _auth_headers(client)
+    admin = User(username="admin_test", role="admin", password_hash="unused", full_name="Admin Test", email="admin_workflow@test.edu.vn")
+    db.add(admin)
+    db.add_all(RfidCard(student_id=student.id, card_uid=f"ABCD{int(student.mssv[2:]):04X}") for student in db.query(Student))
+    db.commit()
+    admin_headers = {"Authorization": f"Bearer {create_access_token(subject=admin.username, role='admin')}"}
 
     now = datetime.now()
     s1 = AttendanceSession(
@@ -277,7 +289,7 @@ def test_ambiguous_multiple_active_sessions_requires_device_binding(lecturer_env
     # ESP32 chưa gắn buổi học + có 2 buổi active -> phải từ chối AMBIGUOUS_SESSION
     res = client.post(
         "/api/v1/attendance/esp32/verify",
-        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3"},
+        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0001"},
         files={"image": ("face.jpg", io.BytesIO(b"jpeg"), "image/jpeg")},
     )
     assert res.status_code == 200
@@ -288,7 +300,7 @@ def test_ambiguous_multiple_active_sessions_requires_device_binding(lecturer_env
     res_assign = client.patch(
         f"/api/v1/devices/{dev_s3.id}/session",
         json={"session_id": s2.id},
-        headers=headers,
+        headers=admin_headers,
     )
     assert res_assign.status_code == 200
     res_ping = client.get("/api/v1/attendance/esp32/status", params={"device_code": "DEV_ESP32_S3"})

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Users,
-  Clock,
   Activity,
   CheckCircle2,
   XCircle,
@@ -12,10 +11,14 @@ import {
   Play,
   Square,
   Cpu,
-  Filter
+  Filter,
+  CreditCard
 } from 'lucide-react';
 import { reportService } from '../services/reportService';
 import { sessionService } from '../services/sessionService';
+import { deviceService } from '../services/deviceService';
+import { authService } from '../services/authService';
+import { extractErrorMessage } from '../utils/errorMapper';
 
 const STATUS_BADGE = {
   present: {
@@ -41,6 +44,7 @@ const STATUS_BADGE = {
 };
 
 export default function DashboardPage() {
+  const isAdmin = authService.getCurrentUser()?.role === "admin";
   const [summary, setSummary] = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [classes, setClasses] = useState([]);
@@ -58,21 +62,32 @@ export default function DashboardPage() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [loading, setLoading] = useState(true);
   const [togglingSession, setTogglingSession] = useState(false);
+  const [pageError, setPageError] = useState(null);
+  const [onlineEspCount, setOnlineEspCount] = useState(0);
+  const [recentDeviceAlerts, setRecentDeviceAlerts] = useState([]);
 
   const loadMetaAndSummary = useCallback(async () => {
     try {
-      const [resSum, resSubj, resCls] = await Promise.all([
+      const [resSum, resSubj, resCls, resDevs, resErrLogs] = await Promise.all([
         reportService.getSummary(),
         sessionService.getSubjects(),
         sessionService.getClasses(),
+        deviceService.getDevices({ hardware_only: true }),
+        isAdmin ? deviceService.getDeviceLogs({ severity: 'error', limit: 3 }) : null,
       ]);
       setSummary(resSum.data);
       setSubjects(resSubj.data);
       setClasses(resCls.data);
+      const espOnline = (resDevs.data || []).filter(
+        (d) => d.is_actually_online && d.status !== 'disabled'
+      ).length;
+      setOnlineEspCount(espOnline);
+      if (resErrLogs) setRecentDeviceAlerts(resErrLogs.data);
+      setPageError(null);
     } catch (err) {
-      console.error('Lỗi tải dữ liệu tổng quan:', err);
+      setPageError(extractErrorMessage(err, 'Không thể tải dữ liệu tổng quan.'));
     }
-  }, []);
+  }, [isAdmin]);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -94,7 +109,7 @@ export default function DashboardPage() {
         return active ? String(active.id) : '';
       });
     } catch (err) {
-      console.error('Lỗi lọc buổi học:', err);
+      setPageError(extractErrorMessage(err, 'Lỗi lọc danh sách buổi học.'));
     }
   }, [filterSubject, filterClass, filterDate]);
 
@@ -108,7 +123,7 @@ export default function DashboardPage() {
       const res = await sessionService.getSessionRoster(sid);
       setRoster(res.data);
     } catch (err) {
-      console.error('Lỗi tải danh sách sinh viên buổi học:', err);
+      setPageError(extractErrorMessage(err, 'Lỗi tải danh sách sinh viên buổi học.'));
     } finally {
       setLoading(false);
     }
@@ -149,10 +164,11 @@ export default function DashboardPage() {
     const nextStatus = current === 'active' ? 'closed' : 'active';
     try {
       setTogglingSession(true);
+      setPageError(null);
       await sessionService.updateStatus(roster.session.id, nextStatus);
       await Promise.all([loadSessions(), loadRoster(roster.session.id), loadMetaAndSummary()]);
     } catch (err) {
-      console.error('Lỗi đổi trạng thái buổi học:', err);
+      setPageError(extractErrorMessage(err, 'Không thể đổi trạng thái buổi học.'));
     } finally {
       setTogglingSession(false);
     }
@@ -160,7 +176,7 @@ export default function DashboardPage() {
 
   const handleExportSessionCSV = () => {
     if (!selectedSessionId) return;
-    window.open(reportService.getSessionExportUrl(selectedSessionId), '_blank');
+    reportService.download(reportService.getSessionExportUrl(selectedSessionId)).catch((err) => setPageError(extractErrorMessage(err, 'Không tải được CSV.')));
   };
 
   const currentSession = roster?.session;
@@ -210,6 +226,25 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <Link
+            to="/devices"
+            className={`px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 ${
+              onlineEspCount > 0
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-slate-100 text-slate-600 border-slate-200'
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            {onlineEspCount > 0 ? `${onlineEspCount} ESP32 Online` : 'ESP32 Offline'}
+          </Link>
+
+          <Link
+            to="/rfid-cards"
+            className="px-3 py-2 rounded-xl text-xs font-semibold border bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 flex items-center gap-1.5"
+          >
+            <CreditCard className="w-3.5 h-3.5" /> Cấp thẻ RFID
+          </Link>
+
           <button
             onClick={() => setAutoRefresh((v) => !v)}
             className={`px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all ${
@@ -234,6 +269,30 @@ export default function DashboardPage() {
           </button>
         </div>
       </div>
+
+      {pageError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{pageError}</span>
+          </div>
+          <button onClick={() => setPageError(null)} className="font-bold">✕</button>
+        </div>
+      )}
+
+      {recentDeviceAlerts.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>
+              Cảnh báo thiết bị mới nhất ({recentDeviceAlerts[0].device_code}): <b>{recentDeviceAlerts[0].event_type}</b> — {recentDeviceAlerts[0].message}
+            </span>
+          </div>
+          <Link to="/devices" className="font-semibold underline hover:text-amber-900">
+            Xem nhật ký thiết bị &rarr;
+          </Link>
+        </div>
+      )}
 
       {/* Bộ lọc Môn học • Lớp • Ngày • Buổi học */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
@@ -317,14 +376,18 @@ export default function DashboardPage() {
               )}
               <span
                 className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase ${
-                  currentSession.status === 'active'
+                  currentSession.is_expired
+                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                    : currentSession.status === 'active'
                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                     : currentSession.status === 'closed'
                     ? 'bg-slate-100 text-slate-700 border border-slate-200'
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
                 }`}
               >
-                {currentSession.status === 'active'
+                {currentSession.is_expired
+                  ? 'Đã quá giờ điểm danh (Chờ đóng)'
+                  : currentSession.status === 'active'
                   ? 'Đang mở điểm danh'
                   : currentSession.status === 'closed'
                   ? 'Đã kết thúc'

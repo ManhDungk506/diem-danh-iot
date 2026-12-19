@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, func
+from sqlalchemy import Column, Integer, String, Float, Text, DateTime, ForeignKey, func
 from sqlalchemy.orm import relationship
 from app.db.base import Base
 
@@ -10,6 +10,10 @@ class VerificationLog(Base):
     student_id = Column(Integer, ForeignKey("students.id", ondelete="SET NULL"), nullable=True)
     device_id = Column(Integer, ForeignKey("devices.id", ondelete="SET NULL"), nullable=True)
     request_id = Column(String(64), nullable=False, index=True)
+    transaction_id = Column(String(64), nullable=True, index=True)
+    attempt_number = Column(Integer, nullable=True)
+    capture_id = Column(String(80), nullable=True)
+    analysis_json = Column(Text, nullable=True)
     result_code = Column(String(30), nullable=False) # MATCH, NO_MATCH, UNCERTAIN, NO_FACE, MULTIPLE_FACES, LOW_QUALITY, ALREADY_ATTENDED, etc.
     verification_score = Column(Float, nullable=True)
     processing_time_ms = Column(Float, nullable=True)

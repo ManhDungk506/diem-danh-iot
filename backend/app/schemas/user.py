@@ -18,6 +18,7 @@ class UserLogin(BaseModel):
 
 class UserResponse(UserBase):
     id: int
+    student_id: Optional[int] = None
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)

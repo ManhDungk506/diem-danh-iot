@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import cv2
 import numpy as np
 from typing import Optional, List
@@ -20,6 +21,8 @@ class FaceEmbedder:
             model=self.model_path,
             config=""
         )
+        self.last_align_ms: Optional[float] = None
+        self.last_feature_ms: Optional[float] = None
         
     def align_and_crop(self, image: np.ndarray, face_info: np.ndarray) -> np.ndarray:
         """Căn chỉnh (align) và cắt khuôn mặt chuẩn theo 5 điểm mốc (landmarks)."""
@@ -31,8 +34,13 @@ class FaceEmbedder:
         Trích xuất vector đặc trưng 128 chiều (feature embedding) từ khuôn mặt đã căn chỉnh.
         Trả về vector numpy float32 chuẩn hóa L2.
         """
+        t0 = time.perf_counter()
         aligned_face = self.align_and_crop(image, face_info)
+        t1 = time.perf_counter()
         embedding = self.recognizer.feature(aligned_face)
+        t2 = time.perf_counter()
+        self.last_align_ms = round((t1 - t0) * 1000, 2)
+        self.last_feature_ms = round((t2 - t1) * 1000, 2)
         return embedding
 
     @staticmethod

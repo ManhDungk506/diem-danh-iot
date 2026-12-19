@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Cpu, Lock, User, AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Cpu, Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 import { authService } from '../services/authService';
+import { extractErrorMessage } from '../utils/errorMapper';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -15,18 +16,13 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await authService.login(username, password);
+      await authService.login(username.trim(), password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Đăng nhập không thành công. Vui lòng kiểm tra lại.');
+      setError(extractErrorMessage(err, 'Đăng nhập không thành công. Vui lòng kiểm tra lại.'));
     } finally {
       setLoading(false);
     }
-  };
-
-  const setDemoAccount = (u, p) => {
-    setUsername(u);
-    setPassword(p);
   };
 
   return (
@@ -41,7 +37,7 @@ export default function LoginPage() {
             <Cpu className="w-9 h-9" />
           </div>
           <h2 className="text-2xl font-bold text-white tracking-tight">Hệ Thống Điểm Danh Sinh Viên</h2>
-          <p className="text-xs text-slate-400 mt-1">Quét mã QR Thẻ • AI Nhận Diện Khuôn Mặt • IoT</p>
+          <p className="text-xs text-slate-400 mt-1">Thẻ RFID • AI Nhận Diện Khuôn Mặt • ESP32-S3 IoT</p>
         </div>
 
         {error && (
@@ -61,7 +57,7 @@ export default function LoginPage() {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Nhập username..."
+                placeholder="Nhập tên đăng nhập"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
               />
             </div>
@@ -92,26 +88,6 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Demo Fast Login Buttons */}
-        <div className="mt-8 pt-6 border-t border-slate-800/80">
-          <p className="text-[11px] font-semibold text-slate-400 mb-2.5 text-center">Tài khoản demo sẵn có:</p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setDemoAccount('admin', 'admin123')}
-              className="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium border border-slate-700 text-center truncate"
-            >
-              Admin (admin)
-            </button>
-            <button
-              type="button"
-              onClick={() => setDemoAccount('gv_nguyenvanan', 'admin123')}
-              className="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium border border-slate-700 text-center truncate"
-            >
-              Giảng viên (An.NV)
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

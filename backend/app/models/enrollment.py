@@ -13,11 +13,11 @@ class Enrollment(Base):
     created_at = Column(DateTime, server_default=func.now())
     
     __table_args__ = (
-        UniqueConstraint('student_id', 'class_id', 'subject_id', name='uq_student_enrollment'),
+        UniqueConstraint('student_id', 'course_id', name='uq_student_course_enrollment'),
     )
     
     # Quan hệ
-    student = relationship("Student")
+    student = relationship("Student", back_populates="enrollments")
     course = relationship("Course", back_populates="enrollments")
     class_obj = relationship("ClassModel")
     subject = relationship("Subject")

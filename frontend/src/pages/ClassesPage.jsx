@@ -1,9 +1,44 @@
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Plus, School, Layers, RefreshCw, Users, CheckCircle2, Trash2 } from 'lucide-react';
+import { BookOpen, Plus, School, Layers, RefreshCw, Users, Trash2 } from 'lucide-react';
 import { sessionService } from '../services/sessionService';
+import { useParams } from 'react-router-dom';
+import { authService } from '../services/authService';
 import { studentService } from '../services/studentService';
+import { extractErrorMessage } from '../utils/errorMapper';
 
 export default function ClassesPage() {
+  const { section = 'courses' } = useParams();
+  const admin = authService.getCurrentUser()?.role === 'admin';
+  const [lecturers, setLecturers] = useState([]);
+  const [lecturerId, setLecturerId] = useState('');
+  const [credits, setCredits] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [status, setStatus] = useState('active');
+
+  function openEditor(kind, item = null) {
+    setEditing(item);
+    setStatus(item?.status || 'active');
+    setErrorMsg(null);
+    setActiveModal(kind);
+    if (kind === 'class') {
+      setClassCode(item?.class_code || '');
+      setClassName(item?.class_name || '');
+      setAcademicYear(item?.academic_year || '');
+    } else if (kind === 'subject') {
+      setSubjectCode(item?.subject_code || '');
+      setSubjectName(item?.subject_name || '');
+      setSubjectDesc(item?.description || '');
+      setCredits(item?.credits ?? '');
+    } else {
+      setCourseCode(item?.course_code || '');
+      setCourseName(item?.course_name || '');
+      setCourseSubjectId(item?.subject_id || '');
+      setCourseClassId(item?.class_id || '');
+      setCourseSemester(item?.semester || '');
+      setLecturerId(item?.lecturer_id || '');
+    }
+  }
+
   const [classes, setClasses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [courses, setCourses] = useState([]);
@@ -33,24 +68,27 @@ export default function ClassesPage() {
 
   // Modal Enroll sinh viên vào Course
   const [selectedCourse, setSelectedCourse] = useState(null);
+  const [classMembers, setClassMembers] = useState(null);
   const [courseStudents, setCourseStudents] = useState([]);
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [resC, resS, resCourses, resStudents] = await Promise.all([
+      const [resC, resS, resCourses, resStudents, resLecturers] = await Promise.all([
         sessionService.getClasses(),
         sessionService.getSubjects(),
         sessionService.getCourses(),
-        studentService.getStudents({ limit: 200 }),
+        admin ? studentService.getStudents({ limit: 200 }) : null,
+        admin ? sessionService.getLecturers() : null,
       ]);
       setClasses(resC.data);
       setSubjects(resS.data);
       setCourses(resCourses.data);
-      setAllStudents(resStudents.data);
+      if (resStudents) setAllStudents(resStudents.data);
+      if (resLecturers) setLecturers(resLecturers.data);
     } catch (err) {
-      console.error('Lỗi nạp dữ liệu:', err);
+      setErrorMsg(extractErrorMessage(err, 'Lỗi nạp dữ liệu lớp học và môn học.'));
     } finally {
       setLoading(false);
     }
@@ -64,18 +102,19 @@ export default function ClassesPage() {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      await sessionService.createClass({
+      const data = {
         class_code: classCode.trim(),
         class_name: className.trim(),
         academic_year: academicYear.trim(),
-        status: 'active',
-      });
+        status,
+      };
+      await (editing ? sessionService.updateClass(editing.id, data) : sessionService.createClass(data));
       setActiveModal(null);
       setClassCode('');
       setClassName('');
       fetchData();
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || 'Lỗi tạo lớp học.');
+      setErrorMsg(extractErrorMessage(err, 'Lỗi tạo lớp học.'));
     }
   };
 
@@ -83,18 +122,21 @@ export default function ClassesPage() {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      await sessionService.createSubject({
+      const data = {
         subject_code: subjectCode.trim(),
         subject_name: subjectName.trim(),
         description: subjectDesc.trim() || null,
-      });
+        credits: credits === "" ? null : Number(credits),
+        status,
+      };
+      await (editing ? sessionService.updateSubject(editing.id, data) : sessionService.createSubject(data));
       setActiveModal(null);
       setSubjectCode('');
       setSubjectName('');
       setSubjectDesc('');
       fetchData();
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || 'Lỗi tạo môn học.');
+      setErrorMsg(extractErrorMessage(err, 'Lỗi tạo môn học.'));
     }
   };
 
@@ -102,20 +144,22 @@ export default function ClassesPage() {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      await sessionService.createCourse({
+      const data = {
         course_code: courseCode.trim(),
         course_name: courseName.trim(),
         subject_id: parseInt(courseSubjectId, 10),
         class_id: courseClassId ? parseInt(courseClassId, 10) : null,
         semester: courseSemester.trim(),
-        status: 'active',
-      });
+        lecturer_id: Number(lecturerId),
+        status,
+      };
+      await (editing ? sessionService.updateCourse(editing.id, data) : sessionService.createCourse(data));
       setActiveModal(null);
       setCourseCode('');
       setCourseName('');
       fetchData();
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || 'Lỗi tạo lớp học phần.');
+      setErrorMsg(extractErrorMessage(err, 'Lỗi tạo lớp học phần.'));
     }
   };
 
@@ -128,12 +172,12 @@ export default function ClassesPage() {
       const res = await sessionService.getCourseStudents(course.id);
       setCourseStudents(res.data);
     } catch (err) {
-      console.error('Lỗi tải danh sách sinh viên học phần:', err);
+      setErrorMsg(extractErrorMessage(err, 'Lỗi tải danh sách sinh viên học phần.'));
     }
   };
 
   const handleEnrollSubmit = async () => {
-    if (!selectedCourse || selectedStudentIds.length === 0) return;
+    if (!admin || !selectedCourse || selectedStudentIds.length === 0) return;
     try {
       await sessionService.enrollStudents(selectedCourse.id, selectedStudentIds);
       const res = await sessionService.getCourseStudents(selectedCourse.id);
@@ -141,19 +185,19 @@ export default function ClassesPage() {
       setSelectedStudentIds([]);
       fetchData();
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || 'Lỗi gán sinh viên.');
+      setErrorMsg(extractErrorMessage(err, 'Lỗi gán sinh viên.'));
     }
   };
 
   const handleUnenroll = async (studentId) => {
-    if (!selectedCourse) return;
+    if (!admin || !selectedCourse) return;
     try {
       await sessionService.unenrollStudent(selectedCourse.id, studentId);
       const res = await sessionService.getCourseStudents(selectedCourse.id);
       setCourseStudents(res.data);
       fetchData();
     } catch (err) {
-      console.error('Lỗi xóa sinh viên khỏi học phần:', err);
+      setErrorMsg(extractErrorMessage(err, 'Lỗi xóa sinh viên khỏi học phần.'));
     }
   };
 
@@ -164,36 +208,37 @@ export default function ClassesPage() {
     <div className="space-y-8">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">Quản Lý Lớp, Môn Học & Lớp Học Phần</h2>
+          <h2 className="text-2xl font-bold text-slate-800">{{ courses: 'Lớp học phần', classes: 'Lớp sinh hoạt', subjects: 'Môn học' }[section]}</h2>
           <p className="text-sm text-slate-500 mt-1">
             Tạo môn học, lớp học phần và gán danh sách sinh viên tham gia từng học phần.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        {admin && <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => { setErrorMsg(null); setActiveModal('course'); }}
+            onClick={() => openEditor('course')}
             className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-4 h-4" /> Tạo Lớp Học Phần
           </button>
           <button
-            onClick={() => { setErrorMsg(null); setActiveModal('subject'); }}
+            onClick={() => openEditor('subject')}
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-4 h-4" /> Thêm Môn Học
           </button>
           <button
-            onClick={() => { setErrorMsg(null); setActiveModal('class'); }}
+            onClick={() => openEditor('class')}
             className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold text-xs flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-4 h-4" /> Thêm Lớp Sinh Hoạt
           </button>
-        </div>
+        </div>}
       </div>
+      {errorMsg && !activeModal && <p role="alert" className="text-rose-700">{errorMsg}</p>}
 
       {/* Bảng Lớp Học Phần (Courses) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+      {section === "courses" && <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-blue-600" />
@@ -220,7 +265,7 @@ export default function ClassesPage() {
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {courses.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-4 font-mono font-bold text-blue-700">{c.course_code}</td>
+                  <td className="py-3 px-4 font-mono font-bold text-blue-700">{c.course_code} {admin && <button className="ml-2 underline" onClick={() => openEditor("course", c)}>Sửa</button>}</td>
                   <td className="py-3 px-4 font-semibold text-slate-800">{c.course_name}</td>
                   <td className="py-3 px-4">{c.subject_name}</td>
                   <td className="py-3 px-4">{c.lecturer_name || '-'}</td>
@@ -243,11 +288,11 @@ export default function ClassesPage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {section !== "courses" && <div className="grid grid-cols-1 gap-8">
         {/* Bảng Danh sách Lớp */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+        {section === "classes" && <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <School className="w-5 h-5 text-blue-600" />
@@ -261,6 +306,15 @@ export default function ClassesPage() {
                 <div>
                   <div className="font-bold text-slate-800 font-mono">{c.class_code}</div>
                   <div className="text-slate-500 mt-0.5">{c.class_name}</div>
+                  {admin && <button className="mr-3 text-blue-700" onClick={() => openEditor("class", c)}>Sửa</button>}
+                  <button className="text-blue-700" onClick={async () => {
+                    try {
+                      const { data } = await studentService.getStudents({ class_id: c.id, limit: 500 });
+                      setClassMembers({ name: c.class_name, students: data });
+                    } catch (err) {
+                      setErrorMsg(extractErrorMessage(err, 'Không tải được danh sách lớp.'));
+                    }
+                  }}>Danh sách sinh viên</button>
                 </div>
                 <div className="text-right">
                   <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200">
@@ -271,10 +325,10 @@ export default function ClassesPage() {
               </div>
             ))}
           </div>
-        </div>
+        </div>}
 
         {/* Bảng Danh sách Môn Học */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+        {section === "subjects" && <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-indigo-600" />
@@ -288,29 +342,41 @@ export default function ClassesPage() {
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-800 font-mono text-xs">{sub.subject_code}</span>
                 </div>
-                <div className="font-semibold text-slate-700 mt-1">{sub.subject_name}</div>
+                <div className="font-semibold text-slate-700 mt-1">{sub.subject_name} · {sub.credits ?? "—"} tín chỉ · {sub.status === "active" ? "Hoạt động" : "Ngừng hoạt động"}</div>
+                {admin && <button className="text-blue-700" onClick={() => openEditor("subject", sub)}>Sửa</button>}
                 {sub.description && (
                   <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{sub.description}</p>
                 )}
               </div>
             ))}
           </div>
-        </div>
-      </div>
+        </div>}
+      </div>}
 
+      {classMembers && <section className="rounded-xl border bg-white p-4">
+        <header className="flex justify-between"><b>{classMembers.name}</b><button onClick={() => setClassMembers(null)}>Đóng</button></header>
+        {classMembers.students.length ? <ul className="divide-y">
+          {classMembers.students.map((student) => <li key={student.id} className="py-2">{student.mssv} · {student.full_name}</li>)}
+        </ul> : <p>Lớp chưa có sinh viên.</p>}
+      </section>}
       {/* MODAL TẠO MỚI LỚP / MÔN / HỌC PHẦN */}
       {(activeModal === 'class' || activeModal === 'subject' || activeModal === 'course') && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 text-xs space-y-4">
             <h3 className="text-lg font-bold text-slate-800">
-              {activeModal === 'class' ? 'Thêm Lớp Sinh Hoạt' : activeModal === 'subject' ? 'Thêm Môn Học Mới' : 'Tạo Lớp Học Phần'}
+              {editing ? "Chỉnh sửa thông tin" : activeModal === 'class' ? 'Thêm Lớp Sinh Hoạt' : activeModal === 'subject' ? 'Thêm Môn Học Mới' : 'Tạo Lớp Học Phần'}
             </h3>
 
             {errorMsg && (
               <div className="p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">{errorMsg}</div>
             )}
 
-            {activeModal === 'class' && (
+            <label className="block">Trạng thái
+            <select className="ml-2 rounded border p-2" value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="active">Đang hoạt động</option><option value="inactive">Ngừng hoạt động</option>
+            </select>
+          </label>
+          {activeModal === 'class' && (
               <form onSubmit={handleCreateClass} className="space-y-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Mã lớp *</label>
@@ -333,6 +399,7 @@ export default function ClassesPage() {
 
             {activeModal === 'subject' && (
               <form onSubmit={handleCreateSubject} className="space-y-3">
+                <label className="block">Số tín chỉ <input className="rounded border p-2" type="number" min="0" max="30" value={credits} onChange={(event) => setCredits(event.target.value)} /></label>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Mã môn học *</label>
                   <input required value={subjectCode} onChange={(e) => setSubjectCode(e.target.value)} placeholder="VD: IOT202" className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono" />
@@ -354,6 +421,12 @@ export default function ClassesPage() {
 
             {activeModal === 'course' && (
               <form onSubmit={handleCreateCourse} className="space-y-3">
+                <label className="block">Giảng viên phụ trách
+                  <select className="ml-2 rounded border p-2" required value={lecturerId} onChange={(event) => setLecturerId(event.target.value)}>
+                    <option value="">Chọn giảng viên</option>
+                    {lecturers.filter((lecturer) => lecturer.is_active).map((lecturer) => <option key={lecturer.id} value={lecturer.id}>{lecturer.full_name}</option>)}
+                  </select>
+                </label>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Mã lớp học phần *</label>
                   <input required value={courseCode} onChange={(e) => setCourseCode(e.target.value)} placeholder="VD: IOT101-N02" className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono" />
@@ -419,7 +492,7 @@ export default function ClassesPage() {
                         <div className="font-semibold text-slate-800">{st.full_name}</div>
                         <div className="font-mono text-[11px] text-slate-500">{st.mssv}</div>
                       </div>
-                      <button onClick={() => handleUnenroll(st.id)} className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg" title="Xóa khỏi học phần">
+                      <button disabled={!admin} onClick={() => handleUnenroll(st.id)} className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg" title="Xóa khỏi học phần">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>

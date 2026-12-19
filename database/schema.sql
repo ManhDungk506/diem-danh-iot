@@ -8,14 +8,15 @@
 CREATE DATABASE IF NOT EXISTS attendance_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE attendance_db;
 
--- 1. BẢNG USERS (Quản trị viên & Giảng viên)
+-- 1. BẢNG USERS (Quản trị viên, Giảng viên & Sinh viên)
 CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(100) NOT NULL UNIQUE,
-    role ENUM('admin', 'lecturer') NOT NULL DEFAULT 'lecturer',
+    role ENUM('admin', 'lecturer', 'student') NOT NULL DEFAULT 'lecturer',
+    student_id INT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -120,6 +121,10 @@ CREATE TABLE IF NOT EXISTS devices (
     device_type VARCHAR(50) NOT NULL DEFAULT 'simulated_webcam',
     status ENUM('online', 'offline', 'disabled') NOT NULL DEFAULT 'online',
     current_session_id INT NULL,
+    device_secret_hash VARCHAR(255) NULL,
+    ip_address VARCHAR(64) NULL,
+    firmware_version VARCHAR(32) NULL,
+    current_mode VARCHAR(32) NULL,
     last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_device_code (device_code)
@@ -186,4 +191,100 @@ CREATE TABLE IF NOT EXISTS verification_logs (
     INDEX idx_log_request (request_id),
     INDEX idx_log_session (session_id),
     INDEX idx_log_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. BẢNG RFID_CARDS (Thẻ RFID MIFARE Classic 1K liên kết sinh viên)
+CREATE TABLE IF NOT EXISTS rfid_cards (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    card_uid VARCHAR(32) NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    status ENUM('active', 'locked', 'revoked', 'lost') NOT NULL DEFAULT 'active',
+    issued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    issued_by INT NULL,
+    locked_reason TEXT NULL,
+    revoked_reason TEXT NULL,
+    revoked_at DATETIME NULL,
+    last_used_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (issued_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_card_uid (card_uid),
+    INDEX idx_card_student (student_id),
+    INDEX idx_card_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. BẢNG CARD_ISSUANCE_JOBS (Hàng đợi lệnh cấp/cấp lại thẻ từ Dashboard sang ESP32)
+CREATE TABLE IF NOT EXISTS card_issuance_jobs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    job_code VARCHAR(64) NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    device_id INT NOT NULL,
+    requested_by INT NULL,
+    action_type ENUM('issue_new', 'reissue') NOT NULL DEFAULT 'issue_new',
+    target_mssv VARCHAR(32) NOT NULL,
+    card_uid VARCHAR(32) NULL,
+    status ENUM('pending', 'in_progress', 'completed', 'failed', 'cancelled', 'expired') NOT NULL DEFAULT 'pending',
+    failure_code VARCHAR(50) NULL,
+    failure_reason TEXT NULL,
+    expires_at DATETIME NOT NULL,
+    completed_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+    FOREIGN KEY (requested_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_job_code (job_code),
+    INDEX idx_job_device_status (device_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. BẢNG RFID_CARD_HISTORY (Lịch sử cấp, khóa, mở khóa, thu hồi, từ chối quẹt thẻ)
+CREATE TABLE IF NOT EXISTS rfid_card_history (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    card_id INT NULL,
+    card_uid VARCHAR(32) NULL,
+    student_id INT NULL,
+    device_id INT NULL,
+    job_id INT NULL,
+    action VARCHAR(30) NOT NULL,
+    performed_by INT NULL,
+    details TEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (card_id) REFERENCES rfid_cards(id) ON DELETE SET NULL,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE SET NULL,
+    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL,
+    FOREIGN KEY (job_id) REFERENCES card_issuance_jobs(id) ON DELETE SET NULL,
+    FOREIGN KEY (performed_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_history_uid (card_uid),
+    INDEX idx_history_student (student_id),
+    INDEX idx_history_action (action)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. BẢNG DEVICE_ACTIVITY_LOGS (Nhật ký hoạt động và lỗi thiết bị ESP32)
+CREATE TABLE IF NOT EXISTS device_activity_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    device_id INT NULL,
+    device_code VARCHAR(50) NOT NULL,
+    event_type VARCHAR(50) NOT NULL,
+    severity ENUM('info', 'warning', 'error') NOT NULL DEFAULT 'info',
+    message TEXT NOT NULL,
+    metadata_json TEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+    INDEX idx_devlog_code (device_code),
+    INDEX idx_devlog_severity (severity)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. BẢNG API_IDEMPOTENCY_RECORDS (Chống xử lý trùng khi ESP32 gửi lại request sau timeout)
+CREATE TABLE IF NOT EXISTS api_idempotency_records (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    request_id VARCHAR(80) NOT NULL,
+    endpoint VARCHAR(100) NOT NULL,
+    device_code VARCHAR(50) NULL,
+    http_status INT NOT NULL DEFAULT 200,
+    response_json LONGTEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NULL,
+    UNIQUE KEY uq_idempotency_request_endpoint (request_id, endpoint),
+    INDEX idx_idemp_request (request_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

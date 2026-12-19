@@ -18,7 +18,7 @@ def login(login_data: UserLogin, db: Session = Depends(get_db)):
             detail="Tên đăng nhập hoặc mật khẩu không chính xác."
         )
         
-    if not user.is_active:
+    if not user.is_active or user.role not in {"admin", "lecturer"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tài khoản này đã bị khóa."

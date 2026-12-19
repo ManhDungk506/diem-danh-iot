@@ -81,3 +81,54 @@ class VerificationLockedOutException(AttendanceException):
             message=f"Vượt quá số lần xác minh cho phép. Hệ thống tạm khóa trong {seconds_remaining} giây.",
             details={"seconds_remaining": seconds_remaining}
         )
+
+class DeviceNotFoundException(AttendanceException):
+    def __init__(self, device_code: str):
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            error_code="DEVICE_NOT_FOUND",
+            message=f"Thiết bị '{device_code}' chưa được đăng ký trong hệ thống.",
+            details={"device_code": device_code}
+        )
+
+class DeviceDisabledException(AttendanceException):
+    def __init__(self, device_code: str):
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            error_code="DEVICE_DISABLED",
+            message=f"Thiết bị '{device_code}' đã bị vô hiệu hóa.",
+            details={"device_code": device_code}
+        )
+
+class DeviceUnauthorizedException(AttendanceException):
+    def __init__(self, device_code: str):
+        super().__init__(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            error_code="DEVICE_UNAUTHORIZED",
+            message=f"Khóa xác thực thiết bị '{device_code}' không hợp lệ hoặc bị thiếu.",
+            details={"device_code": device_code}
+        )
+
+class ForbiddenActionException(AttendanceException):
+    def __init__(self, message: str = "Bạn không có quyền thực hiện thao tác này."):
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            error_code="FORBIDDEN",
+            message=message,
+            details={}
+        )
+
+class RfidCardException(AttendanceException):
+    def __init__(
+        self,
+        error_code: str,
+        message: str,
+        status_code: int = status.HTTP_400_BAD_REQUEST,
+        details: Optional[Any] = None,
+    ):
+        super().__init__(
+            status_code=status_code,
+            error_code=error_code,
+            message=message,
+            details=details or {},
+        )

@@ -21,21 +21,51 @@ export const studentService = {
     return api.delete(`/students/${id}`);
   },
 
-  registerFaceUpload(studentId, file) {
+  previewFaceUpload(id, file) {
     const formData = new FormData();
     formData.append('file', file);
-    return api.post(`/students/${studentId}/face-profile`, formData, {
+    return api.post(`/students/${id}/face-profile/preview`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
 
-  registerFaceBase64(studentId, imageBase64) {
-    return api.post(`/students/${studentId}/face-profile/base64`, {
-      image_base64: imageBase64,
+  previewFaceBase64(id, base64Data) {
+    return api.post(`/students/${id}/face-profile/preview/base64`, {
+      image_base64: base64Data,
     });
   },
 
-  getFaceStatus(studentId) {
-    return api.get(`/students/${studentId}/face-profile/status`);
+  registerFaceUpload(id, file, append = false) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post(`/students/${id}/face-profile`, formData, {
+      params: { append },
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+
+  registerFaceBase64(id, base64Data, append = false) {
+    return api.post(`/students/${id}/face-profile/base64`, {
+      image_base64: base64Data,
+      append,
+    });
+  },
+
+  deleteFaceProfile(id) {
+    return api.delete(`/students/${id}/face-profile`);
+  },
+
+  deleteFaceReference(studentId, refId) {
+    return api.delete(`/students/${studentId}/face-profile/references/${refId}`);
+  },
+
+  fetchReferenceImageBlob(studentId, refId) {
+    return api.get(`/students/${studentId}/face-profile/references/${refId}/image`, {
+      responseType: 'blob',
+    });
+  },
+
+  getFaceStatus(id) {
+    return api.get(`/students/${id}/face-profile/status`);
   },
 };

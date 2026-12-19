@@ -51,7 +51,9 @@ yarn-error.log*
 backend/attendance.db*
 backend/data/faces/*
 !backend/data/faces/.gitkeep
+backend/data/debug_esp32/
 data/faces/*
+data/debug_esp32/
 
 # Environment files & Secrets (Chỉ giữ .env.example)
 .env

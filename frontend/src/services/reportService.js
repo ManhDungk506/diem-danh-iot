@@ -1,8 +1,26 @@
 import api from './api';
 
 export const reportService = {
+  async download(path) {
+    const response = await api.get(path.replace(/^\/api\/v1/, ''), { responseType: 'blob' });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = response.headers['content-disposition']?.match(/filename=([^;]+)/)?.[1] || 'diem-danh.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+
   getSummary() {
     return api.get('/reports/attendance-summary');
+  },
+
+  getSystemConfig() {
+    return api.get('/reports/system-config');
+  },
+
+  updateSystemConfig(data) {
+    return api.patch('/reports/system-config', data);
   },
 
   getSessionExportUrl(sessionId) {

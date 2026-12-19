@@ -1,4 +1,6 @@
 import bcrypt
+import hashlib
+import hmac
 import jwt
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Union, Any
@@ -15,6 +17,21 @@ def get_password_hash(password: str) -> str:
     """Băm mật khẩu bằng thuật toán bcrypt."""
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+
+def hash_device_key(raw_key: str) -> str:
+    """Băm khóa xác thực thiết bị IoT bằng HMAC-SHA256 để xác thực nhanh dưới 1ms."""
+    return hmac.new(
+        settings.SECRET_KEY.encode('utf-8'),
+        raw_key.encode('utf-8'),
+        hashlib.sha256,
+    ).hexdigest()
+
+def verify_device_key(raw_key: str, key_hash: str) -> bool:
+    """So sánh constant-time khóa thiết bị IoT."""
+    if not raw_key or not key_hash:
+        return False
+    expected = hash_device_key(raw_key)
+    return hmac.compare_digest(expected, key_hash)
 
 def create_access_token(subject: Union[str, Any], expires_delta: Optional[timedelta] = None, role: str = "lecturer") -> str:
     """Tạo JWT access token chứa subject (username/id) và role."""

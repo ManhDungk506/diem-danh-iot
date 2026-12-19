@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, func
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, func
 from sqlalchemy.orm import relationship
 from app.db.base import Base
 
@@ -16,6 +16,7 @@ class AttendanceSession(Base):
     end_time = Column(DateTime, nullable=False)
     late_after_minutes = Column(Integer, default=15, nullable=False)
     status = Column(String(20), default="pending", nullable=False) # 'pending', 'active', 'closed'
+    roster_frozen = Column(Boolean, default=False, server_default="0", nullable=False)
     created_at = Column(DateTime, server_default=func.now())
     
     # Quan hệ

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime
 
@@ -22,6 +22,8 @@ class SubjectBase(BaseModel):
     subject_code: str
     subject_name: str
     description: Optional[str] = None
+    credits: int | None = Field(None, ge=0, le=30)
+    status: str = "active"
 
 class SubjectCreate(SubjectBase):
     pass

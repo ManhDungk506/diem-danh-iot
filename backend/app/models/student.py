@@ -17,5 +17,13 @@ class Student(Base):
     # Quan hệ
     student_class = relationship("ClassModel", back_populates="students")
     face_profile = relationship("FaceProfile", back_populates="student", uselist=False, cascade="all, delete-orphan")
+    face_reference_images = relationship(
+        "FaceReferenceImage",
+        back_populates="student",
+        cascade="all, delete-orphan",
+        order_by="FaceReferenceImage.id.asc()",
+    )
+    enrollments = relationship("Enrollment", back_populates="student", cascade="all, delete-orphan")
+    rfid_cards = relationship("RfidCard", back_populates="student", cascade="all, delete-orphan")
     attendance_records = relationship("AttendanceRecord", back_populates="student", cascade="all, delete-orphan")
     verification_logs = relationship("VerificationLog", back_populates="student")

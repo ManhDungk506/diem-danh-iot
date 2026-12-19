@@ -12,6 +12,8 @@ from app.db.database import get_db
 from app.models.class_model import ClassModel
 from app.models.subject import Subject
 from app.models.student import Student
+from app.models.device import Device
+from app.models.rfid_card import RfidCard
 from app.models.attendance_session import AttendanceSession
 
 
@@ -39,6 +41,9 @@ def esp32_client():
         status="active",
     )
     db.add(st)
+    db.commit()
+    db.add_all([Device(device_code="DEV_ESP32_S3", device_name="ESP32 test"),
+                RfidCard(card_uid="AABBCCDD", student_id=st.id)])
     db.commit()
 
     now = datetime.now()
@@ -79,7 +84,7 @@ def test_esp32_verify_invalid_student(esp32_client):
     fake_jpg = io.BytesIO(b"\xff\xd8\xff\xe0invalid_jpeg")
     res = esp32_client.post(
         "/api/v1/attendance/esp32/verify",
-        data={"mssv": "UNKNOWN_999", "device_code": "DEV_ESP32_S3"},
+        data={"mssv": "UNKNOWN_999", "device_code": "DEV_ESP32_S3", "card_uid": "AABBCCDD"},
         files={"image": ("face.jpg", fake_jpg, "image/jpeg")},
     )
     assert res.status_code == 200
@@ -93,7 +98,7 @@ def test_esp32_verify_no_face_profile(esp32_client):
     fake_jpg = io.BytesIO(b"\xff\xd8\xff\xe0invalid_jpeg")
     res = esp32_client.post(
         "/api/v1/attendance/esp32/verify",
-        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3"},
+        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3", "card_uid": "AABBCCDD"},
         files={"image": ("face.jpg", fake_jpg, "image/jpeg")},
     )
     assert res.status_code == 200

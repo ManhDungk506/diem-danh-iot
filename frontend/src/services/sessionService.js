@@ -21,6 +21,15 @@ export const sessionService = {
     return api.patch(`/sessions/${id}/status`, { status });
   },
 
+  adjustAttendance(sessionId, studentId, data) {
+    return api.patch(`/sessions/${sessionId}/roster/${studentId}`, data);
+  },
+
+  getLecturers() { return api.get("/administration/lecturers"); },
+  updateClass(id, data) { return api.put(`/classes/${id}`, data); },
+  updateSubject(id, data) { return api.put(`/subjects/${id}`, data); },
+  updateCourse(id, data) { return api.put(`/courses/${id}`, data); },
+
   getClasses() {
     return api.get('/classes');
   },

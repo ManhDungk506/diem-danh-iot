@@ -9,10 +9,18 @@ from app.models.class_model import ClassModel
 from app.models.subject import Subject
 from app.models.course import Course
 from app.models.student import Student
+from app.models.face_profile import FaceProfile
+from app.models.face_reference_image import FaceReferenceImage
 from app.models.enrollment import Enrollment
 from app.models.attendance_session import AttendanceSession
 from app.models.device import Device
-from app.core.security import get_password_hash
+from app.models.rfid_card import RfidCard
+from app.models.card_issuance_job import CardIssuanceJob
+from app.models.rfid_card_history import RfidCardHistory
+from app.models.device_activity_log import DeviceActivityLog
+from app.models.idempotency_record import ApiIdempotencyRecord
+from app.core.config import settings
+from app.core.security import get_password_hash, hash_device_key
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +34,29 @@ def ensure_schema_columns(target_engine):
     existing_tables = set(inspector.get_table_names())
 
     migrations = [
+        ("users", "student_id", "INTEGER"),
+        ("api_idempotency_records", "request_fingerprint", "TEXT"),
+        ("devices", "last_heartbeat_at", "DATETIME"),
+        ("devices", "wifi_rssi", "INTEGER"),
+        ("devices", "rfid_ok", "BOOLEAN"),
+        ("devices", "camera_ok", "BOOLEAN"),
+        ("devices", "tft_ok", "BOOLEAN"),
+        ("subjects", "credits", "INTEGER"),
+        ("subjects", "status", "VARCHAR(20) NOT NULL DEFAULT 'active'"),
+        ("attendance_sessions", "roster_frozen", "BOOLEAN NOT NULL DEFAULT 0"),
         ("enrollments", "course_id", "INTEGER"),
         ("attendance_sessions", "course_id", "INTEGER"),
         ("attendance_sessions", "device_id", "INTEGER"),
         ("attendance_sessions", "late_after_minutes", "INTEGER DEFAULT 15 NOT NULL"),
         ("devices", "current_session_id", "INTEGER"),
+        ("devices", "device_secret_hash", "VARCHAR(255)"),
+        ("devices", "ip_address", "VARCHAR(64)"),
+        ("devices", "firmware_version", "VARCHAR(32)"),
+        ("devices", "current_mode", "VARCHAR(32)"),
+        ("verification_logs", "transaction_id", "VARCHAR(64)"),
+        ("verification_logs", "attempt_number", "INTEGER"),
+        ("verification_logs", "capture_id", "VARCHAR(80)"),
+        ("verification_logs", "analysis_json", "TEXT"),
     ]
 
     with target_engine.begin() as conn:
@@ -41,6 +67,68 @@ def ensure_schema_columns(target_engine):
             if col_name not in cols:
                 logger.info(f"Migrating schema: adding column {table_name}.{col_name}")
                 conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+
+        # Đảm bảo partial unique index trên SQLite để mỗi sinh viên chỉ có 1 thẻ active và mỗi thiết bị chỉ có 1 lệnh cấp thẻ mở
+        if target_engine.dialect.name == "sqlite":
+            if "enrollments" in existing_tables:
+                migrate_enrollment_constraint(conn)
+            if "rfid_cards" in existing_tables:
+                conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_card_per_student "
+                    "ON rfid_cards(student_id) WHERE status = 'active'"
+                ))
+            if "card_issuance_jobs" in existing_tables:
+                conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_issuance_per_device "
+                    "ON card_issuance_jobs(device_id) WHERE status IN ('pending', 'in_progress')"
+                ))
+                conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_issuance_uid "
+                    "ON card_issuance_jobs(card_uid) WHERE card_uid IS NOT NULL AND status IN ('pending', 'in_progress')"
+                ))
+
+
+def migrate_enrollment_constraint(conn):
+    from sqlalchemy import inspect
+
+    constraints = inspect(conn).get_unique_constraints("enrollments")
+    old_columns = {"student_id", "class_id", "subject_id"}
+    if not any(set(item["column_names"]) == old_columns for item in constraints):
+        return
+
+    duplicates = conn.execute(text(
+        "SELECT 1 FROM enrollments WHERE course_id IS NOT NULL "
+        "GROUP BY student_id, course_id HAVING count(*) > 1 LIMIT 1"
+    )).first()
+    if duplicates:
+        raise RuntimeError("Cần đối soát bản ghi đăng ký học phần trùng trước khi migration.")
+
+    # SAVEPOINT bao cả DDL, ngay cả khi sqlite3 dùng chế độ giao dịch cũ.
+    conn.execute(text("SAVEPOINT enrollment_v2"))
+    try:
+        conn.execute(text("""
+            CREATE TABLE enrollments_v2 (
+                id INTEGER PRIMARY KEY,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+                class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+                subject_id INTEGER REFERENCES subjects(id) ON DELETE CASCADE,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT uq_student_course_enrollment UNIQUE (student_id, course_id)
+            )
+        """))
+        conn.execute(text("""
+            INSERT INTO enrollments_v2 (id, student_id, course_id, class_id, subject_id, created_at)
+            SELECT id, student_id, course_id, class_id, subject_id, created_at FROM enrollments
+        """))
+        conn.execute(text("DROP TABLE enrollments"))
+        conn.execute(text("ALTER TABLE enrollments_v2 RENAME TO enrollments"))
+        conn.execute(text("CREATE INDEX ix_enrollments_id ON enrollments(id)"))
+    except Exception:
+        conn.execute(text("ROLLBACK TO enrollment_v2"))
+        raise
+    finally:
+        conn.execute(text("RELEASE enrollment_v2"))
 
 
 def _ensure_courses_and_devices(db: Session):
@@ -108,10 +196,13 @@ def _ensure_courses_and_devices(db: Session):
             db.commit()
 
 
-def init_db(db: Session = None):
+def init_db(db: Session = None, *, seed_demo: bool = False):
     """Khởi tạo cấu trúc bảng, migrate cột thiếu và nạp dữ liệu demo ban đầu nếu rỗng."""
     Base.metadata.create_all(bind=engine)
     ensure_schema_columns(engine)
+
+    if not seed_demo:
+        return
 
     close_db = False
     if db is None:
@@ -209,10 +300,9 @@ def init_db(db: Session = None):
                 db.add(Enrollment(student_id=s.id, course_id=course_iot.id, class_id=s.class_id, subject_id=subj_1.id))
             db.commit()
 
-            # 7. Devices
-            dev1 = Device(device_code="DEV_WEBCAM_01", device_name="Laptop Webcam Station 01", device_type="simulated_webcam", status="online")
+            # 7. Devices (Thiết bị phần cứng ESP32-S3 thật)
             dev_s3 = Device(device_code="DEV_ESP32_S3", device_name="Trạm điểm danh ESP32-S3-N16R8", device_type="esp32_hardware", status="offline")
-            db.add_all([dev1, dev_s3])
+            db.add(dev_s3)
             db.commit()
 
             # 8. Sessions: Tạo 1 buổi học đang ACTIVE hôm nay
@@ -252,10 +342,28 @@ def init_db(db: Session = None):
     except Exception as e:
         logger.error(f"Error during init_db: {e}")
         db.rollback()
+        raise
     finally:
         if close_db:
             db.close()
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    init_db()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed-demo", action="store_true")
+    parser.add_argument("--create-admin", metavar="USERNAME")
+    args = parser.parse_args()
+    init_db(seed_demo=args.seed_demo)
+    if args.create_admin:
+        from getpass import getpass
+        email = input("Email: ").strip()
+        name = input("Họ tên: ").strip()
+        password = getpass("Mật khẩu: ")
+        if not 8 <= len(password.encode("utf-8")) <= 72 or not name or not email:
+            parser.error("Cần nhập email, họ tên và mật khẩu dài 8 đến 72 byte.")
+        with SessionLocal() as db:
+            db.add(User(username=args.create_admin, email=email, full_name=name, role="admin",
+                        password_hash=get_password_hash(password)))
+            db.commit()

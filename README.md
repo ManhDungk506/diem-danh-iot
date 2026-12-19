@@ -1,4 +1,6 @@
 # HỆ THỐNG ĐIỂM DANH VÀ QUẢN LÝ SINH VIÊN IOT (RFID RC522 + AI XÁC MINH KHUÔN MẶT)
+
+> Phiên bản hiện hành dùng ESP32-S3-N16R8, ST7796S, RC522, OV3660 và chỉ có hai vai trò quản trị/giảng viên. Xem [hướng dẫn và kết quả refactor](docs/PRODUCT_REFACTOR.md). Mô tả và số liệu ở phần dưới phản ánh bản trước refactor.
 **RFID/NFC and AI Face Verification Based IoT Student Attendance System**
 
 ---
@@ -116,9 +118,7 @@ npm install
 npm run dev
 ```
 - Truy cập giao diện web tại: `http://localhost:5173`
-- Tài khoản demo mặc định:
-  - Giảng viên: `gv_nguyenvanan` / `admin123`
-  - Quản trị viên: `admin` / `admin123`
+- Dùng tài khoản quản trị hiện có. Bản cài trống tạo admin bằng `python -m app.db.init_db --create-admin <tên-đăng-nhập>` trong thư mục `backend/`.
 
 ### Bước 3: Biên dịch và nạp Firmware ESP32-S3 (VS Code + PlatformIO)
 1. Mở thư mục `hardware/esp32/IoT_Attendance_System/` bằng **VS Code** đã cài extension **PlatformIO IDE**.

@@ -1,9 +1,10 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Literal
 from typing import Optional, List
 from datetime import datetime
 
 class SessionBase(BaseModel):
-    session_code: str
+    session_code: str | None = Field(None, max_length=50)
     course_id: Optional[int] = None
     class_id: Optional[int] = None
     subject_id: Optional[int] = None
@@ -11,8 +12,13 @@ class SessionBase(BaseModel):
     device_id: Optional[int] = None
     start_time: datetime
     end_time: datetime
-    late_after_minutes: int = 15
-    status: str = "pending" # 'pending', 'active', 'closed'
+    late_after_minutes: int = Field(15, ge=0, le=240)
+    status: Literal["pending", "active"] = "pending"
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def local_time(cls, value):
+        return value.astimezone().replace(tzinfo=None) if value.tzinfo else value
 
 class SessionCreate(SessionBase):
     pass
@@ -39,6 +45,8 @@ class SessionResponse(BaseModel):
     end_time: datetime
     late_after_minutes: int = 15
     status: str
+    is_expired: bool = False
+    effective_status: str = "pending"
     created_at: Optional[datetime] = None
     attended_count: Optional[int] = 0
     on_time_count: Optional[int] = 0
@@ -65,8 +73,19 @@ class SessionRosterSummary(BaseModel):
     late_count: int
     not_attended_count: int
     absent_count: int
+    manual_count: int = 0
 
 class SessionRosterResponse(BaseModel):
     session: SessionResponse
     summary: SessionRosterSummary
     students: List[SessionRosterItem]
+
+
+class AttendanceAdjustment(BaseModel):
+    status: Literal["present", "late", "absent", "excused"]
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def trim_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value

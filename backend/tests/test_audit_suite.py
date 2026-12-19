@@ -20,6 +20,7 @@ from app.models.class_model import ClassModel
 from app.models.subject import Subject
 from app.models.course import Course
 from app.models.student import Student
+from app.models.rfid_card import RfidCard
 from app.models.face_profile import FaceProfile
 from app.models.enrollment import Enrollment
 from app.models.attendance_session import AttendanceSession
@@ -150,6 +151,7 @@ def test_all_10_integration_scenarios_with_5_students():
         st = Student(mssv=mssv, full_name=f"Sinh Viên {i}", email=f"{mssv}@test.edu.vn", class_id=cls.id)
         db.add(st)
         db.commit()
+        db.add(RfidCard(card_uid=f"ABCD{i:04X}", student_id=st.id))
         db.add(FaceProfile(student_id=st.id, image_reference=f"data/faces/{mssv}.jpg", embedding=fake_emb))
         db.add(Enrollment(student_id=st.id, course_id=course.id, class_id=cls.id, subject_id=subj.id))
 
@@ -158,6 +160,7 @@ def test_all_10_integration_scenarios_with_5_students():
     db.add(outsider)
     db.add(FaceProfile(student_id=999, image_reference="x", embedding=fake_emb)) if False else None
     db.commit()
+    db.add(RfidCard(card_uid="ABCD0999", student_id=outsider.id))
     db.add(FaceProfile(student_id=outsider.id, image_reference="data/faces/SV999.jpg", embedding=fake_emb))
     db.commit()
 
@@ -176,7 +179,7 @@ def test_all_10_integration_scenarios_with_5_students():
             # Kịch bản 7: Không có buổi học nào đang mở -> SESSION_CLOSED
             r7 = client.post(
                 "/api/v1/attendance/esp32/verify",
-                data={"mssv": "SV001", "device_code": "DEV_ESP32_S3"},
+                data={"mssv": "SV001", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0001"},
                 files={"image": ("face.jpg", io.BytesIO(b"bad"), "image/jpeg")},
             )
             assert r7.json()["result_code"] == "SESSION_CLOSED"
@@ -201,7 +204,7 @@ def test_all_10_integration_scenarios_with_5_students():
             # Kịch bản 10: Ảnh JPEG hỏng -> INVALID_IMAGE
             r10 = client.post(
                 "/api/v1/attendance/esp32/verify",
-                data={"mssv": "SV001", "device_code": "DEV_ESP32_S3"},
+                data={"mssv": "SV001", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0001"},
                 files={"image": ("face.jpg", io.BytesIO(b"corrupt_bytes"), "image/jpeg")},
             )
             assert r10.json()["result_code"] == "INVALID_IMAGE"
@@ -212,7 +215,7 @@ def test_all_10_integration_scenarios_with_5_students():
                 with patch("app.ai.face_verifier.FaceVerifier.verify", return_value={"result_code": "NO_MATCH", "is_match": False, "score": 0.21, "failure_reason": "Mismatch"}):
                     r2 = client.post(
                         "/api/v1/attendance/esp32/verify",
-                        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3"},
+                        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0001"},
                         files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
                     )
                     assert r2.json()["success"] is False
@@ -223,7 +226,7 @@ def test_all_10_integration_scenarios_with_5_students():
                     for mssv in ["SV001", "SV002", "SV004"]:
                         r1 = client.post(
                             "/api/v1/attendance/esp32/verify",
-                            data={"mssv": mssv, "device_code": "DEV_ESP32_S3"},
+                            data={"mssv": mssv, "device_code": "DEV_ESP32_S3", "card_uid": f"ABCD{int(mssv[2:]):04X}"},
                             files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
                         )
                         assert r1.json()["success"] is True
@@ -231,7 +234,7 @@ def test_all_10_integration_scenarios_with_5_students():
                     # Kịch bản 3: MSSV không tồn tại
                     r3 = client.post(
                         "/api/v1/attendance/esp32/verify",
-                        data={"mssv": "KHONGTONTAI", "device_code": "DEV_ESP32_S3"},
+                        data={"mssv": "KHONGTONTAI", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0001"},
                         files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
                     )
                     assert r3.json()["result_code"] == "STUDENT_NOT_FOUND"
@@ -239,7 +242,7 @@ def test_all_10_integration_scenarios_with_5_students():
                     # Kịch bản 4: Sinh viên ngoài học phần (kể cả cùng class_id!) -> NOT_IN_CLASS
                     r4 = client.post(
                         "/api/v1/attendance/esp32/verify",
-                        data={"mssv": "SV999", "device_code": "DEV_ESP32_S3"},
+                        data={"mssv": "SV999", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0999"},
                         files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
                     )
                     assert r4.json()["result_code"] == "NOT_IN_CLASS"
@@ -247,7 +250,7 @@ def test_all_10_integration_scenarios_with_5_students():
                     # Kịch bản 5: Điểm danh trùng SV001
                     r5 = client.post(
                         "/api/v1/attendance/esp32/verify",
-                        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3"},
+                        data={"mssv": "SV001", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0001"},
                         files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
                     )
                     assert r5.json()["result_code"] == "ALREADY_ATTENDED"
@@ -257,7 +260,7 @@ def test_all_10_integration_scenarios_with_5_students():
                     db.commit()
                     r6 = client.post(
                         "/api/v1/attendance/esp32/verify",
-                        data={"mssv": "SV005", "device_code": "DEV_ESP32_S3"},
+                        data={"mssv": "SV005", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0005"},
                         files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
                     )
                     assert r6.json()["success"] is True
@@ -277,14 +280,14 @@ def test_all_10_integration_scenarios_with_5_students():
             db.commit()
             r8 = client.post(
                 "/api/v1/attendance/esp32/verify",
-                data={"mssv": "SV003", "device_code": "DEV_ESP32_S3"},
+                data={"mssv": "SV003", "device_code": "DEV_ESP32_S3", "card_uid": "ABCD0003"},
                 files={"image": ("face.jpg", io.BytesIO(b"jpg"), "image/jpeg")},
             )
             assert r8.json()["result_code"] == "AMBIGUOUS_SESSION"
 
             # Kịch bản 9: Đóng ses1 -> SV003 chuyển thành 'absent'
             client.patch(f"/api/v1/sessions/{ses1.id}/status", json={"status": "closed"}, headers=headers)
-            roster = client.get(f"/api/v1/sessions/{ses1.id}/roster").json()
+            roster = client.get(f"/api/v1/sessions/{ses1.id}/roster", headers=headers).json()
             assert roster["summary"]["on_time_count"] == 3
             assert roster["summary"]["late_count"] == 1
             assert roster["summary"]["absent_count"] == 1

@@ -1,13 +1,11 @@
 #pragma once
 
 // ============================================================================
-// SƠ ĐỒ CHÂN GPIO THAM CHIẾU CHO ESP32-S3-N16R8 + OV3660 + RC522 + ST7789
+// SƠ ĐỒ CHÂN GPIO CHO ESP32-S3-N16R8 + OV3660 + RC522 + TFT ST7796S 4.0"
 // CẢNH BÁO AN TOÀN KHI RÁP PHẦN CỨNG THẬT:
 // 1. Tuyệt đối KHÔNG dùng GPIO 26..37 trên N16R8 (Flash & Octal PSRAM).
 // 2. Tránh GPIO 19, 20 (USB D-/D+), GPIO 43, 44 (UART0), GPIO 0, 3, 45, 46 (strapping).
-// 3. Pinout camera OV3660 bên dưới là cấu hình tham chiếu phổ biến trên dòng
-//    ESP32-S3-WROOM-CAM (kiểu Freenove). Nếu bạn dùng module OV3660 rời hoặc
-//    bo ESP32-S3-CAM hãng khác, PHẢI kiểm tra sơ đồ chân thực tế trước khi cấp nguồn!
+// 3. Pinout camera OV3660 bên dưới là cấu hình đã kiểm thử trên bo ESP32-S3-N16R8.
 // ============================================================================
 
 // ----------------------------------------------------------------------------
@@ -40,20 +38,21 @@
 #define SHARED_SPI_MISO  47
 
 // ----------------------------------------------------------------------------
-// 3. MÀN HÌNH TFT ST7789 1.54" 240x240 (SPI)
-// - Nếu màn hình 8 chân CÓ chân CS: giữ TFT_PIN_CS = 38 (chia sẻ bus SPI với RC522).
-// - Nếu màn hình 7 chân KHÔNG CÓ chân CS: đặt TFT_PIN_CS = -1.
-//   Khi đó firmware tự động tách ST7789 sang bus SPI riêng (TFT_SPI_SCK=38,
-//   TFT_SPI_MOSI=1) để không xung đột dữ liệu SPI với RC522!
+// 3. MÀN HÌNH TFT 4.0" SPI 480x320 V1.1 - DRIVER ST7796S (TFT_eSPI, 14 CHÂN)
+// - Chia sẻ bus SPI với RC522 (SCLK=14, MOSI=21), dùng CS riêng (TFT=38, RC522=42).
+// - TFT_MISO = -1 (không nối SDO của TFT vào GPIO47 để tránh xung đột MISO RC522).
+// - TFT_BL = -1 (LED đèn nền cấp nguồn riêng, chưa điều khiển bằng GPIO).
+// - Không sử dụng cảm ứng điện trở (T_*) và thẻ nhớ SD (SD_*).
+// - Độ phân giải gốc 320x480, xoay ngang (rotation=1) thành 480x320.
 // ----------------------------------------------------------------------------
-#define TFT_PIN_CS       38   // Đặt -1 nếu module ST7789 loại 7 chân không có CS
-#define TFT_PIN_DC       39   // Data/Command (DC / RS / A0)
-#define TFT_PIN_RST      40   // Reset (RES / RST)
-#define TFT_PIN_BLK      41   // Backlight (BLK / LED), kéo mức HIGH để bật đèn nền
-#define TFT_SPI_SCK      38   // Chỉ dùng khi TFT_PIN_CS < 0 (tách bus SPI riêng)
-#define TFT_SPI_MOSI      1   // Chỉ dùng khi TFT_PIN_CS < 0 (tách bus SPI riêng)
-#define TFT_WIDTH       240
-#define TFT_HEIGHT      240
+#define TFT_PIN_CS       38   // TFT_CS (riêng biệt với RC522_PIN_SS=42)
+#define TFT_PIN_DC       39   // TFT_DC / RS
+#define TFT_PIN_RST      40   // TFT_RST / RESET
+#define TFT_PIN_BL       -1   // TFT_BL = -1 (LED nền cấp nguồn riêng)
+#define TFT_PIN_MISO     -1   // TFT_MISO = -1
+#define TFT_LANDSCAPE_W 480   // Chiều rộng sau khi xoay ngang
+#define TFT_LANDSCAPE_H 320   // Chiều cao sau khi xoay ngang
+#define TFT_ROTATION      1   // 1 hoặc 3 cho chiều ngang 480x320
 
 // ----------------------------------------------------------------------------
 // 4. ĐẦU ĐỌC THẺ NFC/RFID RC522 (SPI - BẮT BUỘC NGUỒN 3.3V, KHÔNG CẤP 5V!)

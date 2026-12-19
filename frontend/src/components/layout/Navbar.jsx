@@ -20,7 +20,7 @@ export default function Navbar() {
         </div>
         <div>
           <h1 className="font-bold text-slate-800 text-lg leading-tight">Hệ Thống Điểm Danh Sinh Viên IoT & AI</h1>
-          <p className="text-xs text-slate-500">QR Code • Xác minh Khuôn mặt AI • Thiết bị IoT</p>
+          <p className="text-xs text-slate-500">Thẻ RFID • Xác minh Khuôn mặt AI • ESP32-S3 IoT</p>
         </div>
       </div>
 
