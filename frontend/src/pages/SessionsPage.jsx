@@ -170,7 +170,7 @@ export default function SessionsPage() {
             Điểm danh tự mở đúng giờ. Chọn buổi sắp diễn ra để mở sớm.
           </p>
         </div>
-        <Link to="/classes" className="btn">Quản lý môn học</Link>
+        <Link to="/classes" className="btn">Xem môn học</Link>
       </div>
       <div className="panel overflow-hidden">
         <div className="flex flex-wrap justify-between items-center p-4 gap-3">

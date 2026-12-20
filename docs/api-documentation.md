@@ -18,13 +18,18 @@ Tài liệu tương tác Swagger UI luôn có sẵn tại: `http://localhost:800
 * **`GET /api/v1/students/{id}`**: Lấy chi tiết thông tin sinh viên.
 * **`PUT /api/v1/students/{id}`**: Cập nhật thông tin sinh viên.
 * **`DELETE /api/v1/students/{id}`**: Xóa sinh viên khỏi hệ thống.
-* **`POST /api/v1/students/{id}/face-profile`**: Đăng ký ảnh khuôn mặt qua Upload file ảnh (multipart/form-data).
-* **`POST /api/v1/students/{id}/face-profile/base64`**: Đăng ký ảnh khuôn mặt chụp từ webcam (JSON Base64).
+* **`POST /api/v1/students/{id}/face-profile`** — Admin đăng ký ảnh khuôn mặt qua tệp ảnh (multipart/form-data).
+* **`POST /api/v1/students/{id}/face-profile/base64`** — Admin đăng ký ảnh khuôn mặt chụp từ webcam (JSON Base64).
+* **`GET /api/v1/students/{id}/face-profile/photo`** — Admin và giảng viên dùng Bearer token để xem ảnh JPEG của hồ sơ đang hoạt động. Trả về 404 nếu không có ảnh. Đường dẫn công khai `/data/faces` đã được gỡ bỏ.
 * **`GET /api/v1/students/{id}/face-profile/status`**: Kiểm tra trạng thái hồ sơ khuôn mặt tham chiếu.
 
 ---
 
 ## 3. Điểm danh & Xác minh AI
+* **`GET /api/v1/schedules`** — Admin xem tất cả lịch, giảng viên xem lịch được phân công.
+* **`POST /api/v1/schedules`**, **`PUT /api/v1/schedules/{id}`** và **`POST /api/v1/sessions`** — Chỉ admin được tạo, sửa lịch học hoặc tạo buổi riêng.
+* **`DELETE /api/v1/schedules/{id}`** — Admin xóa riêng lịch đã chọn, giữ môn trong danh mục và các lịch khác.
+* **`DELETE /api/v1/subjects/{subject_id}`** — Admin xóa môn khỏi danh mục và gỡ lịch của mọi lớp, mọi học kỳ. Dùng trường `subject_id` trong lịch hoặc `id` trong danh mục. Cả hai thao tác xóa đều giữ buổi đã bắt đầu, đã mở, đã đóng hoặc có bản ghi điểm danh và trả về số lịch đã xóa (`deleted_schedules`) cùng số buổi đã hủy (`deleted_sessions`).
 * **`POST /api/v1/attendance/qr/validate`**:
   - Nhận chuỗi MSSV đọc được từ QR.
   - Chuẩn hóa, tra cứu DB, kiểm tra sinh viên có thuộc lớp/học phần của buổi học hay không.
@@ -40,6 +45,9 @@ Tài liệu tương tác Swagger UI luôn có sẵn tại: `http://localhost:800
 ---
 
 ## 4. Báo cáo & Thiết bị IoT
+* **`GET /api/v1/camera-tests`** — Admin xem lịch sử ảnh test. `total` và `latest_id` là tổng số ảnh và ID mới nhất của toàn bộ lịch sử, kể cả khi xem trang cũ.
+* **`DELETE /api/v1/camera-tests/photos/{photo_id}`** — Admin xóa một ảnh test.
+* **`DELETE /api/v1/camera-tests/photos?through_id={latest_id}`** — Admin xóa các ảnh test có ID đến hết `latest_id` lúc xác nhận. Trường `deleted` trả về số ảnh đã xóa.
 * **`GET /api/v1/reports/attendance-summary`**: Dữ liệu tổng hợp cho trang Dashboard.
 * **`GET /api/v1/reports/export`**: Xuất danh sách điểm danh ra định dạng file CSV chuẩn UTF-8 (Excel).
 * **`GET /api/v1/devices`**: Danh sách các thiết bị IoT đã đăng ký.

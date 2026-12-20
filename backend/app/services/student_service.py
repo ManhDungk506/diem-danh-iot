@@ -71,6 +71,21 @@ class StudentService:
     def get_student_by_mssv(self, mssv: str) -> Optional[Student]:
         return self.db.query(Student).filter(Student.mssv == mssv).first()
 
+    def get_face_photo(self, student_id: int) -> Optional[bytes]:
+        reference = self.db.query(FaceProfile.image_reference).filter_by(
+            student_id=student_id, registration_status="active"
+        ).scalar()
+        if not reference:
+            return None
+        path = Path(reference)
+        try:
+            if (path.is_symlink() or path.resolve().parent != Path(settings.UPLOAD_DIR).resolve()
+                    or path.suffix.lower() != ".jpg" or not path.is_file()):
+                return None
+            return path.read_bytes()
+        except OSError:
+            return None
+
     def create_student(self, student_in: StudentCreate) -> Student:
         existing = self.get_student_by_mssv(student_in.mssv)
         if existing:

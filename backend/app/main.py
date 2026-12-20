@@ -3,7 +3,6 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.db.init_db import init_db
@@ -63,9 +62,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Phục vụ thư mục ảnh tham chiếu có kiểm soát
-app.mount("/data/faces", StaticFiles(directory=settings.UPLOAD_DIR), name="faces")
 
 # Đăng ký các router API v1
 api_prefix = settings.API_V1_STR

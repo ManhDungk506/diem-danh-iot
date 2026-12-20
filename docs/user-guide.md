@@ -33,12 +33,10 @@ Tài liệu hướng dẫn dành cho Quản trị viên, Giảng viên và Ngư�
 
 ---
 
-## 3. Quy trình Đăng ký Ảnh Khuôn Mặt Tham Chiếu
-1. Truy cập mục **Quản lý Sinh viên** trên thanh menu bên trái.
-2. Tìm sinh viên cần đăng ký, bấm **Đăng Ký Ảnh AI**.
-3. Người vận hành có thể:
-   - **Tải ảnh lên từ máy tính:** Chọn ảnh chụp chân dung rõ nét.
-   - **Chụp trực tiếp bằng Webcam laptop:** Nhìn thẳng vào webcam và bấm **Chụp Ngay**.
+## 3. Xem và đăng ký ảnh khuôn mặt
+1. Vào **Quản lý lớp và sinh viên** rồi chọn lớp.
+2. Nhấn **Chi tiết** ở dòng sinh viên. Admin và giảng viên có thể nhấn ảnh đã đăng ký để phóng to.
+3. Để đăng ký hoặc thay ảnh, admin chọn **Tải lên từ máy tính** và chọn ảnh chân dung rõ nét, hoặc chọn **Chụp qua webcam** rồi nhấn **Chụp ngay**.
 4. Hệ thống AI YuNet sẽ tự động kiểm tra chất lượng (độ mờ, độ sáng), phát hiện đúng 1 khuôn mặt và trích xuất vector đặc trưng SFace 128 chiều lưu vào cơ sở dữ liệu.
 
 ---

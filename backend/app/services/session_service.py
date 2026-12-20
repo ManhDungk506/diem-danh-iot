@@ -142,7 +142,8 @@ class SessionService:
                 setattr(session, field, value.astimezone(VIETNAM).replace(tzinfo=None))
         if session.start_time >= session.end_time:
             raise AttendanceException(message="Giờ kết thúc phải sau giờ bắt đầu.")
-        if (not self.db.get(Subject, session.subject_id) or not self.db.get(User, session.lecturer_id)
+        if (not self.db.query(Subject).filter_by(id=session.subject_id, is_archived=False).with_for_update().first()
+                or not self.db.get(User, session.lecturer_id)
                 or (session.class_id is not None and not self.db.get(ClassModel, session.class_id))):
             raise AttendanceException(message="Môn học, lớp hoặc giảng viên không hợp lệ.")
         if self.db.query(AttendanceSession).filter_by(session_code=data.session_code).first():

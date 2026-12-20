@@ -50,4 +50,8 @@ export const studentService = {
   getFaceStatus(studentId) {
     return api.get(`/students/${studentId}/face-profile/status`);
   },
+
+  getFacePhoto(studentId, signal) {
+    return api.get(`/students/${studentId}/face-profile/photo`, { responseType: 'blob', signal });
+  },
 };

@@ -1,5 +1,5 @@
 import base64
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from pydantic import BaseModel
@@ -108,6 +108,17 @@ def register_face_profile_base64(
         registered_by_user_id=current_user.id
     )
     return profile
+
+@router.get("/{student_id}/face-profile/photo", response_class=Response)
+def get_face_photo(student_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Xem ảnh đăng ký khuôn mặt hiện tại của sinh viên."""
+    if user.role not in ("admin", "lecturer"):
+        raise HTTPException(403, "Bạn không có quyền xem ảnh đăng ký khuôn mặt.")
+    photo = StudentService(db).get_face_photo(student_id)
+    if not photo:
+        raise HTTPException(404, "Không tìm thấy ảnh đăng ký khuôn mặt.")
+    return Response(photo, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
 
 @router.get("/{student_id}/face-profile/status", response_model=FaceProfileStatus)
 def get_face_profile_status(student_id: int, db: Session = Depends(get_db)):

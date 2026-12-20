@@ -6,10 +6,11 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_admin
 from app.db.database import get_db
 from app.models import AttendanceSession, ClassModel, CourseSchedule, Subject, User
-from app.services.session_service import check_early_overlap, check_owner, closes_at, local_now, session_status
+from app.services.course_service import remove_course
+from app.services.session_service import check_early_overlap, closes_at, local_now, session_status
 
 router = APIRouter(prefix="/schedules", tags=["Course schedules"])
 
@@ -45,7 +46,7 @@ class ScheduleInput(BaseModel):
 
 def serialize(row):
     return {
-        "id": row.id, "semester": row.semester,
+        "id": row.id, "subject_id": row.subject_id, "semester": row.semester,
         "subject_code": row.subject.subject_code, "subject_name": row.subject.subject_name,
         "class_id": row.class_id, "class_code": row.class_obj.class_code, "class_name": row.class_obj.class_name,
         "lecturer_id": row.lecturer_id, "lecturer_name": row.lecturer.full_name,
@@ -69,22 +70,17 @@ def list_schedules(db: Session = Depends(get_db), user: User = Depends(get_curre
     }
 
 
-def save_schedule(db, data, user, row=None):
-    if row:
-        check_owner(row, user)
-        if row.class_id != data.class_id:
-            raise HTTPException(400, "Hãy thêm lịch học riêng cho lớp khác.")
-    check_owner(data, user)
+def save_schedule(db, data, row=None):
+    if row and row.class_id != data.class_id:
+        raise HTTPException(400, "Hãy thêm lịch học riêng cho lớp khác.")
     if not db.query(User).filter_by(id=data.lecturer_id, role="lecturer", is_active=True).first():
         raise HTTPException(400, "Giảng viên không hợp lệ.")
     if not db.query(ClassModel).filter_by(id=data.class_id, status="active").first():
         raise HTTPException(400, "Lớp học không hợp lệ.")
 
     code = data.subject_code.upper()
-    subject = db.query(Subject).filter_by(subject_code=code).first()
+    subject = db.query(Subject).filter_by(subject_code=code).with_for_update().first()
     if row and row.subject.subject_code == code:
-        if row.subject.subject_name != data.subject_name and user.role != "admin":
-            raise HTTPException(403, "Chỉ quản trị viên được đổi tên môn học dùng chung.")
         subject.subject_name = data.subject_name
     elif subject and subject.subject_name != data.subject_name:
         raise HTTPException(409, f"Mã {code} đã thuộc môn {subject.subject_name}.")
@@ -97,7 +93,7 @@ def save_schedule(db, data, user, row=None):
             AttendanceSession.subject_id == row.subject_id,
             or_(AttendanceSession.schedule_id.is_(None), AttendanceSession.start_time <= local_now(),
                 AttendanceSession.status != "pending")).first()
-        if row and not shared and not history and user.role == "admin":
+        if row and not shared and not history:
             subject = row.subject
             subject.subject_code = code
             subject.subject_name = data.subject_name
@@ -105,6 +101,7 @@ def save_schedule(db, data, user, row=None):
             subject = Subject(subject_code=code, subject_name=data.subject_name)
             db.add(subject)
 
+    subject.is_archived = False
     now = local_now()
     locked_weeks = set()
     if row:
@@ -124,6 +121,10 @@ def save_schedule(db, data, user, row=None):
         setattr(row, key, value)
     try:
         db.flush()
+        # SQLite có thể cấp lại ID lịch đã xóa, trong khi mã buổi cũ vẫn còn trong lịch sử.
+        prefix = f"TKB-{row.id}-"
+        used_codes = {code for code, in db.query(AttendanceSession.session_code).filter(
+            AttendanceSession.session_code.startswith(prefix))}
         for start, end in data.occurrences():
             if start.date() - timedelta(days=data.weekday) in locked_weeks:
                 continue
@@ -133,8 +134,14 @@ def save_schedule(db, data, user, row=None):
                     AttendanceSession.lecturer_id == row.lecturer_id)).first()
             if conflict:
                 raise HTTPException(409, f"Lớp hoặc giảng viên đã có lịch vào {start:%d/%m/%Y %H:%M}.")
+            base_code = f"{prefix}{start:%Y%m%d}"
+            session_code = base_code
+            suffix = 1
+            while session_code in used_codes:
+                suffix += 1
+                session_code = f"{base_code}-{suffix}"
             session = AttendanceSession(
-                session_code=f"TKB-{row.id}-{start:%Y%m%d}", schedule_id=row.id,
+                session_code=session_code, schedule_id=row.id,
                 class_id=row.class_id, subject_id=subject.id, lecturer_id=row.lecturer_id,
                 start_time=start, end_time=end)
             session.status = session_status(session, now)
@@ -150,15 +157,23 @@ def save_schedule(db, data, user, row=None):
     return serialize(row)
 
 
-@router.post("")
-def create_schedule(data: ScheduleInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return save_schedule(db, data, user)
+@router.post("", dependencies=[Depends(require_admin)])
+def create_schedule(data: ScheduleInput, db: Session = Depends(get_db)):
+    return save_schedule(db, data)
 
 
-@router.put("/{schedule_id}")
-def update_schedule(schedule_id: int, data: ScheduleInput, db: Session = Depends(get_db),
-                    user: User = Depends(get_current_user)):
+@router.put("/{schedule_id}", dependencies=[Depends(require_admin)])
+def update_schedule(schedule_id: int, data: ScheduleInput, db: Session = Depends(get_db)):
     row = db.get(CourseSchedule, schedule_id)
     if not row:
         raise HTTPException(404, "Không tìm thấy lịch học.")
-    return save_schedule(db, data, user, row)
+    return save_schedule(db, data, row)
+
+
+@router.delete("/{schedule_id}", dependencies=[Depends(require_admin)])
+def delete_schedule(schedule_id: int, db: Session = Depends(get_db)):
+    """Chỉ xóa một lịch của lớp, giữ môn học trong danh mục."""
+    row = db.get(CourseSchedule, schedule_id)
+    if not row:
+        raise HTTPException(404, "Không tìm thấy lịch học.")
+    return remove_course(db, row.subject_id, schedule_id)

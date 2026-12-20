@@ -11,9 +11,9 @@ from app.core.security import create_access_token
 from app.db.database import get_db
 from app.db.init_db import upgrade_schema
 from app.main import app
-from app.models import (Base, AttendanceRecord, AttendanceSession, CardIssue, ClassModel, Enrollment,
+from app.models import (Base, AttendanceRecord, AttendanceSession, CameraTestPhoto, CardIssue, ClassModel, Enrollment,
                         FaceProfile, Student, Subject, User)
-from app.services import attendance_service, session_service, student_service
+from app.services import attendance_service, course_service, session_service, student_service
 from app.api.v1 import attendance, schedules, card_issues, camera_tests
 
 
@@ -48,7 +48,8 @@ def dashboard(monkeypatch):
             yield db
 
     clock = [START - timedelta(minutes=1)]
-    for module in (session_service, attendance_service, student_service, attendance, schedules, card_issues, camera_tests):
+    for module in (session_service, attendance_service, student_service, course_service,
+                   attendance, schedules, card_issues, camera_tests):
         monkeypatch.setattr(module, "local_now", lambda: clock[0])
     monkeypatch.setattr(settings, "CARD_READER_KEY", "test-reader-key")
     monkeypatch.setattr(settings, "CARD_READER_CODE", "TEST_RC522")
@@ -60,6 +61,24 @@ def dashboard(monkeypatch):
         client.close()
         app.dependency_overrides.pop(get_db)
         engine.dispose()
+
+
+def test_only_admin_can_schedule_courses_and_individual_sessions(dashboard):
+    client, _, _ = dashboard
+    lecturer = headers("gv1")
+    assert client.post("schedules", json=COURSE, headers=lecturer).status_code == 403
+    schedule = client.post("schedules", json=COURSE).json()
+    assert client.get("schedules", headers=lecturer).json()["schedules"] == [schedule]
+    assert client.get("schedules", headers=headers("gv2")).json()["schedules"] == []
+    change = dict(COURSE, weekday=1)
+    assert client.put("schedules/1", json=change, headers=lecturer).status_code == 403
+    assert client.get("schedules").json()["schedules"] == [schedule]
+    assert client.put("schedules/1", json=change).status_code == 200
+
+    session = dict(session_code="EXTRA", subject_id=1, class_id=1, lecturer_id=2,
+                   start_time=START.isoformat(), end_time=(START + timedelta(hours=1)).isoformat())
+    assert client.post("sessions", json=session, headers=lecturer).status_code == 403
+    assert client.post("sessions", json=session).status_code == 200
 
 
 def test_timetable_window_and_early_close(dashboard):
@@ -289,6 +308,8 @@ def test_student_admin_crud(dashboard):
 def test_legacy_schema_is_upgraded_in_place():
     engine = create_engine("sqlite://")
     with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE subjects (id INTEGER PRIMARY KEY)"))
+        conn.execute(text("INSERT INTO subjects VALUES (1)"))
         conn.execute(text("CREATE TABLE students (id INTEGER PRIMARY KEY)"))
         conn.execute(text("INSERT INTO students VALUES (42)"))
         conn.execute(text("CREATE TABLE attendance_sessions (id INTEGER PRIMARY KEY)"))
@@ -298,6 +319,7 @@ def test_legacy_schema_is_upgraded_in_place():
     upgrade_schema(engine)
     upgrade_schema(engine)
     with engine.connect() as conn:
+        assert conn.execute(text("SELECT is_archived FROM subjects")).scalar() == 0
         assert conn.execute(text("SELECT id, card_uid FROM students")).one() == (42, None)
         assert conn.execute(text("SELECT id, attendance_photo FROM attendance_records")).one() == (7, None)
         assert "schedule_id" in {c["name"] for c in inspect(conn).get_columns("attendance_sessions")}
@@ -347,6 +369,75 @@ def test_invalid_schedule_and_unknown_uid(dashboard):
     client.headers.pop("Authorization")
     assert client.get("students").status_code == 401
     assert client.patch("sessions/1/status", json={"status": "closed"}).status_code == 401
+
+
+def test_admin_removes_one_schedule_or_the_whole_subject(dashboard):
+    client, _, _ = dashboard
+    for data in (COURSE, dict(COURSE, lecturer_id=3, class_id=2),
+                 dict(COURSE, semester="2026-2", first_week="2027-01-04", last_week="2027-01-11")):
+        assert client.post("schedules", json=data).json()["subject_id"] == 1
+    for route in ("subjects/1", "schedules/1"):
+        assert client.delete(route, headers=headers("gv1")).status_code == 403
+    assert client.delete("schedules/1").json() == {"deleted_schedules": 1, "deleted_sessions": 3}
+    assert client.delete("schedules/1").status_code == 404
+    assert len(client.get("sessions").json()) == 5
+    assert len(client.get("subjects").json()) == 1
+    assert client.delete("subjects/1").json() == {"deleted_schedules": 2, "deleted_sessions": 5}
+    assert not client.get("schedules").json()["schedules"]
+    assert not client.get("sessions").json()
+    assert not client.get("subjects").json()
+    assert client.delete("subjects/1").status_code == 404
+    client.headers.pop("Authorization")
+    assert client.delete("subjects/1").status_code == 401
+    assert client.delete("schedules/1").status_code == 401
+
+
+def test_subject_removal_preserves_history_and_open_sessions(dashboard):
+    client, clock, factory = dashboard
+    assert client.post("schedules", json=COURSE).is_success
+    clock[0] = START + timedelta(days=1)
+    assert client.post("sessions/2/open-early").is_success
+    extra = dict(session_code="EXTRA", subject_id=1, class_id=2, lecturer_id=3,
+                 start_time="2027-05-01T09:00", end_time="2027-05-01T10:00")
+    assert client.post("sessions", json=extra).is_success
+    with factory() as db:
+        db.add(AttendanceRecord(student_id=1, session_id=1, attendance_time=START, attendance_photo=b"photo"))
+        db.commit()
+    assert client.delete("subjects/1").json() == {"deleted_schedules": 1, "deleted_sessions": 2}
+    assert not client.get("subjects").json()
+    assert client.post("sessions", json=extra).status_code == 400
+    history = client.get("sessions").json()
+    assert [s["status"] for s in history] == ["closed", "active"]
+    assert history[0]["subject_name"] == COURSE["subject_name"]
+    assert client.get("attendance/1/photo").content == b"photo"
+    with factory() as db:
+        assert db.query(AttendanceSession).filter(AttendanceSession.schedule_id.is_not(None)).count() == 0
+        assert db.query(Enrollment).count() == 1
+    later = dict(COURSE, first_week="2027-02-01", last_week="2027-02-08")
+    assert client.post("schedules", json=later).is_success
+    assert len(client.get("subjects").json()) == 1
+    assert len(client.get("sessions").json()) == 4
+
+
+def test_delete_unscheduled_subject_does_not_affect_other_subjects(dashboard):
+    client, _, factory = dashboard
+    assert client.post("schedules", json=COURSE).is_success
+    unused = client.post("subjects", json={"subject_code": "CS999", "subject_name": "Demo"}).json()
+    assert client.delete(f"subjects/{unused['id']}").json() == {"deleted_schedules": 0, "deleted_sessions": 0}
+    with factory() as db:
+        assert db.get(Subject, unused["id"]) is None
+    assert len(client.get("sessions").json()) == 3
+    assert len(client.get("subjects").json()) == 1
+
+
+def test_reused_schedule_id_does_not_conflict_with_retained_session_code(dashboard):
+    client, clock, _ = dashboard
+    assert client.post("schedules", json=COURSE).is_success
+    clock[0] = START + timedelta(minutes=5)
+    assert client.delete("schedules/1").is_success
+    assert client.post("schedules", json=dict(COURSE, start_at="13:00", end_at="15:00")).is_success
+    rows = client.get("sessions").json()
+    assert len({s["session_code"] for s in rows}) == len(rows) == 4
 
 
 def test_edit_future_course_code_and_name(dashboard):
@@ -401,7 +492,9 @@ def test_camera_test_gallery_is_private_and_independent(dashboard):
     assert client.post(base + "/stop").json()["active"] is False
     assert client.post(path, content=jpeg, headers=reader).status_code == 409
     assert client.get(url).content == jpeg
-    assert client.delete(url).is_success
+    assert client.delete(url).json()["deleted"] is True
+    assert client.delete(url).json()["deleted"] is False
+    assert client.get(base).json()["total"] == 6
     assert client.get(url).status_code == 404
     with factory() as db:
         assert db.query(AttendanceRecord).count() == db.query(FaceProfile).count() == 0
@@ -409,6 +502,43 @@ def test_camera_test_gallery_is_private_and_independent(dashboard):
     assert not client.get(base).json()["photos"]
     client.headers.pop("Authorization")
     assert client.get(base).status_code == 401
+
+
+def test_clear_camera_photos_only_deletes_confirmed_history(dashboard):
+    client, _, factory = dashboard
+    assert client.post("schedules", json=COURSE).is_success
+    assert client.post("camera-tests/start").json()["active"]
+
+    def photo():
+        return CameraTestPhoto(student_id=1, captured_at=START, sharpness=1, brightness=2, photo=b"test")
+
+    with factory() as db:
+        db.add_all([photo() for _ in range(7)])
+        db.add(AttendanceRecord(student_id=1, session_id=1, attendance_photo=b"attendance"))
+        db.add(FaceProfile(student_id=1, image_reference="ref.jpg", embedding="[]"))
+        db.commit()
+
+    older = client.get("camera-tests?before=2").json()
+    assert len(older["photos"]) == 1 and older["total"] == 7 and older["latest_id"] == 7
+    route = "camera-tests/photos"
+    params = {"through_id": older["latest_id"]}
+    assert client.delete(route, params=params, headers=headers("gv1")).status_code == 403
+    assert client.delete(route).status_code == 422
+    assert client.delete(route, params={"through_id": 0}).status_code == 422
+    with factory() as db:
+        db.add(photo())
+        db.commit()
+    assert client.delete(route, params=params).json() == {"deleted": 7}
+    history = client.get("camera-tests").json()
+    assert history["active"] and history["total"] == 1 and history["photos"][0]["id"] == 8
+    assert client.delete(route, params={"through_id": 8}).json() == {"deleted": 1}
+    empty = client.get("camera-tests").json()
+    assert empty["total"] == 0 and empty["latest_id"] is None and not empty["photos"]
+    with factory() as db:
+        assert db.query(AttendanceRecord).one().attendance_photo == b"attendance"
+        assert db.query(FaceProfile).one().image_reference == "ref.jpg"
+    client.headers.pop("Authorization")
+    assert client.delete(route, params=params).status_code == 401
 
 
 def test_camera_test_expiry_does_not_interfere_with_card_issuance(dashboard):
@@ -513,15 +643,55 @@ def test_upload_replace_and_delete_face_and_uid(dashboard, monkeypatch, tmp_path
     assert client.post(route, files={"file": ("empty.jpg", b"", "image/jpeg")}).status_code == 400
     old = Path(client.post(route, files=files).json()["image_reference"])
     assert old.is_file()
+    old_photo = old.read_bytes()
+    photo = route + "/photo"
+    for name in ("admin", "gv1"):
+        response = client.get(photo, headers=headers(name))
+        assert response.content == old_photo
+        assert response.headers["content-type"] == "image/jpeg"
+        assert "no-store" in response.headers["cache-control"]
+    files["file"] = ("new.jpg", cv2.imencode(".jpg", 255 - data)[1].tobytes(), "image/jpeg")
     new = Path(client.post(route, files=files).json()["image_reference"])
     assert new.is_file() and not old.exists()
+    assert new.read_bytes() != old_photo
+    assert client.get(photo, headers=headers("gv1")).content == new.read_bytes()
     assert client.get("students?class_id=1").json()[0]["has_face_registered"]
     legacy = tmp_path / "SV001_1234567890.jpg"
     legacy.write_bytes(b"old")
     other = tmp_path / "SV002_1234567890.jpg"
     other.write_bytes(b"keep")
     assert client.delete("students/1").status_code == 200
+    assert client.get(photo).status_code == 404
     assert not new.exists() and not legacy.exists() and other.exists()
     with factory() as db:
         assert db.query(Student).filter_by(card_uid="11223301").count() == 0
         assert db.query(FaceProfile).filter_by(student_id=1).count() == 0
+
+
+def test_face_photo_requires_authorized_user_and_active_local_file(dashboard, monkeypatch, tmp_path):
+    client, _, factory = dashboard
+    root = tmp_path / "faces"
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(root))
+    route = "students/1/face-profile/photo"
+    assert client.get(route).status_code == 404
+    local = root / "portrait.jpg"
+    local.write_bytes(b"photo")
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"private")
+    with factory() as db:
+        profile = FaceProfile(student_id=1, image_reference=str(local), embedding="[]", registration_status="inactive")
+        db.add(profile)
+        db.commit()
+        assert client.get(route).status_code == 404
+        profile.registration_status = "active"
+        for path in (outside, root / "missing.jpg"):
+            profile.image_reference = str(path)
+            db.commit()
+            assert client.get(route).status_code == 404
+        profile.image_reference = str(local)
+        db.get(User, 3).role = "guest"
+        db.commit()
+    assert client.get(route, headers=headers("gv2")).status_code == 403
+    client.headers.pop("Authorization")
+    assert client.get(route).status_code == 401
+    assert client.get("http://testserver/data/faces/.gitkeep").status_code == 404

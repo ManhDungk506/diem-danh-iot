@@ -33,6 +33,14 @@ export const sessionService = {
     return data.id ? api.put(`/schedules/${data.id}`, data) : api.post('/schedules', data);
   },
 
+  deleteSchedule(id) {
+    return api.delete(`/schedules/${id}`);
+  },
+
+  deleteSubject(id) {
+    return api.delete(`/subjects/${id}`);
+  },
+
   createClass(data) {
     return api.post('/classes', data);
   },

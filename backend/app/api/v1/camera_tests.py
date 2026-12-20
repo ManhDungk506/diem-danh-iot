@@ -4,6 +4,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_admin
@@ -72,12 +73,15 @@ def stop(db: Session = Depends(get_db)):
 
 @router.get("", dependencies=ADMIN)
 def history(before: int | None = Query(None, gt=0), db: Session = Depends(get_db)):
+    total, latest_id = db.query(func.count(CameraTestPhoto.id), func.max(CameraTestPhoto.id)).one()
     query = db.query(CameraTestPhoto).options(joinedload(CameraTestPhoto.student))
     if before:
         query = query.filter(CameraTestPhoto.id < before)
     photos = query.order_by(CameraTestPhoto.id.desc()).limit(PAGE_SIZE + 1).all()
     return {
         **state(db.get(CameraTest, settings.CARD_READER_CODE)),
+        "total": total,
+        "latest_id": latest_id,
         "more": len(photos) > PAGE_SIZE,
         "photos": [{
             "id": p.id, "captured_at": p.captured_at, "sharpness": p.sharpness,
@@ -126,8 +130,16 @@ def image(photo_id: int, db: Session = Depends(get_db)):
                     headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
+@router.delete("/photos", dependencies=ADMIN)
+def clear_photos(through_id: int = Query(..., gt=0), db: Session = Depends(get_db)):
+    # Giữ lại ảnh ESP32 gửi thêm trong lúc admin xác nhận xóa.
+    deleted = db.query(CameraTestPhoto).filter(CameraTestPhoto.id <= through_id).delete()
+    db.commit()
+    return {"deleted": deleted}
+
+
 @router.delete("/photos/{photo_id}", dependencies=ADMIN)
 def remove(photo_id: int, db: Session = Depends(get_db)):
-    db.query(CameraTestPhoto).filter_by(id=photo_id).delete()
+    deleted = db.query(CameraTestPhoto).filter_by(id=photo_id).delete()
     db.commit()
-    return {"deleted": True}
+    return {"deleted": bool(deleted)}

@@ -14,6 +14,16 @@ export function monday(date) {
   return addDays(date, -((new Date(date).getUTCDay() + 6) % 7));
 }
 
+// Giữ nguyên ngày trong ô nhập. Lịch học dùng thứ Hai làm mốc cho mỗi tuần.
+export function courseWeeks(firstDate, lastDate) {
+  if (!firstDate || !lastDate) return null;
+  const firstWeek = monday(firstDate);
+  const lastWeek = monday(lastDate);
+  if (lastWeek < firstWeek) return { error: 'Tuần cuối không được trước tuần đầu.' };
+  if (lastWeek > addDays(firstWeek, 52 * 7)) return { error: 'Tuần cuối chỉ được cách tuần đầu tối đa 52 tuần.' };
+  return { firstWeek, lastWeek };
+}
+
 export function formatDate(date) {
   return date.slice(0, 10).split('-').reverse().join('/');
 }

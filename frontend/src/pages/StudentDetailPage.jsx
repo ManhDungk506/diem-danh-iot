@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { 
   User, 
@@ -12,9 +12,16 @@ import {
 import { authService } from '../services/authService';
 import { studentService } from '../services/studentService';
 import { useWebcam } from '../hooks/useWebcam';
+import StudentPhoto from '../components/StudentPhoto';
 
 export default function StudentDetailPage() {
   const { id } = useParams();
+  return <StudentDetail key={id} id={id}/>;
+}
+
+function StudentDetail({ id }) {
+  const role = authService.getCurrentUser()?.role;
+  const [revision, setRevision] = useState(0);
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -30,21 +37,19 @@ export default function StudentDetailPage() {
   const { videoRef, error: cameraError, isActive, startCamera, stopCamera, captureFrame } = useWebcam();
   const [webcamSnapshot, setWebcamSnapshot] = useState(null);
 
-  const fetchStudentDetail = useCallback(async () => {
-    try {
-      const res = await studentService.getStudent(id);
-      setStudent(res.data);
-      setError(null);
-    } catch {
-      setError('Không thể tải thông tin sinh viên.');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
   useEffect(() => {
-    fetchStudentDetail();
-  }, [fetchStudentDetail]);
+    let current = true;
+    studentService.getStudent(id).then(({ data }) => {
+      if (!current) return;
+      setStudent(data);
+      setError(null);
+    }).catch(() => {
+      if (current) setError('Không thể tải thông tin sinh viên.');
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [id, revision]);
 
   useEffect(() => {
     if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
@@ -71,7 +76,7 @@ export default function StudentDetailPage() {
       setSelectedFile(null);
       setPreviewUrl(null);
       setRegisterMode('none');
-      fetchStudentDetail();
+      setRevision(n => n + 1);
     } catch (err) {
       setActionMessage({
         type: 'error',
@@ -102,7 +107,7 @@ export default function StudentDetailPage() {
       setWebcamSnapshot(null);
       stopCamera();
       setRegisterMode('none');
-      fetchStudentDetail();
+      setRevision(n => n + 1);
     } catch (err) {
       setActionMessage({
         type: 'error',
@@ -189,11 +194,16 @@ export default function StudentDetailPage() {
 
         {/* Cột hiển thị trạng thái hồ sơ khuôn mặt */}
         <div className="flex flex-col items-center justify-center p-5 bg-slate-50 rounded-2xl border border-slate-100 text-center">
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
-            student.has_face_registered ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'
-          }`}>
-            <Camera className="w-7 h-7" />
-          </div>
+          {student.has_face_registered && (role === 'admin' || role === 'lecturer') ? (
+            <div className="mb-3">
+              <StudentPhoto key={revision} photoId={student.id} getPhoto={studentService.getFacePhoto}
+                title="Ảnh đăng ký khuôn mặt" name={student.full_name} mssv={student.mssv}/>
+            </div>
+          ) : (
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3 bg-amber-100 text-amber-600">
+              <Camera className="w-7 h-7" />
+            </div>
+          )}
           <h4 className="font-bold text-xs text-slate-800">
             {student.has_face_registered ? 'Đã Có Hồ Sơ Khuôn Mặt' : 'Chưa Có Hồ Sơ Khuôn Mặt'}
           </h4>
@@ -201,7 +211,7 @@ export default function StudentDetailPage() {
             {student.has_face_registered ? 'Vector đặc trưng tham chiếu đã sẵn sàng để đối chiếu khi quét thẻ.' : 'Cần đăng ký ảnh mẫu để AI nhận diện khi điểm danh.'}
           </p>
 
-          {authService.getCurrentUser()?.role === "admin" && <div className="flex flex-col gap-2 w-full">
+          {role === 'admin' && <div className="flex flex-col gap-2 w-full">
             <button
               onClick={() => {
                 setRegisterMode('webcam');

@@ -1,5 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { authService } from '../../services/authService';
 import { 
   LayoutDashboard, 
   QrCode, 
@@ -16,13 +17,14 @@ const navItems = [
   { to: '/attendance', label: 'Điểm danh QR & AI', icon: QrCode, badge: 'Chính' },
   { to: '/students', label: 'Quản lý lớp và sinh viên', icon: Users },
   { to: '/sessions', label: 'Quản lý buổi học', icon: CalendarDays },
-  { to: '/classes', label: 'Quản lý môn học', icon: BookOpen },
+  { to: '/classes', label: 'Quản lý môn học', lecturerLabel: 'Môn học của tôi', icon: BookOpen },
   { to: '/device-simulator', label: 'Mô phỏng IoT (LCD)', icon: Cpu },
   { to: '/reports', label: 'Lịch sử & Báo cáo', icon: FileText },
   { to: '/settings', label: 'Cài đặt Ngưỡng AI', icon: Settings },
 ];
 
 export default function Sidebar() {
+  const admin = authService.getCurrentUser()?.role === 'admin';
   return (
     <aside className="w-16 lg:w-68 bg-slate-900 text-slate-300 flex flex-col shrink-0 min-h-[calc(100vh-4rem)]">
       <nav className="p-1 lg:p-4 space-y-1.5 flex-1">
@@ -31,9 +33,10 @@ export default function Sidebar() {
         </div>
         {navItems.map((item) => {
           const Icon = item.icon;
+          const label = admin ? item.label : item.lecturerLabel || item.label;
           return (
             <NavLink
-              key={item.to} title={item.label} aria-label={item.label}
+              key={item.to} title={label} aria-label={label}
               to={item.to}
               className={({ isActive }) =>
                 `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
@@ -45,7 +48,7 @@ export default function Sidebar() {
             >
               <div className="flex items-center gap-3">
                 <Icon className="w-5 h-5 shrink-0" />
-                <span className="hidden lg:inline">{item.label}</span>
+                <span className="hidden lg:inline">{label}</span>
               </div>
               {item.badge && (
                 <span className="hidden lg:inline text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full border border-emerald-500/30">

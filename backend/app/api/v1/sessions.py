@@ -4,7 +4,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_admin
 from app.db.database import get_db
 from app.models import User
 from app.schemas.attendance_session import SessionCreate, SessionStatusUpdate, SessionResponse
@@ -25,7 +25,7 @@ def get_sessions(skip: int = Query(0, ge=0), limit: Optional[int] = Query(None, 
 
 @router.post("", response_model=SessionResponse)
 def create_session(session_in: SessionCreate, db: Session = Depends(get_db),
-                   user: User = Depends(get_current_user)):
+                   user: User = Depends(require_admin)):
     return SessionService(db).create_session(session_in, user)
 
 

@@ -20,6 +20,8 @@ def upgrade_schema(bind):
     """Bổ sung các cột mới cho CSDL SQLite/MySQL hiện có."""
     with bind.begin() as connection:
         inspector = inspect(connection)
+        if inspector.has_table("subjects") and "is_archived" not in {c["name"] for c in inspector.get_columns("subjects")}:
+            connection.execute(text("ALTER TABLE subjects ADD COLUMN is_archived BOOLEAN NOT NULL DEFAULT 0"))
         if "card_uid" not in {c["name"] for c in inspector.get_columns("students")}:
             connection.execute(text("ALTER TABLE students ADD COLUMN card_uid VARCHAR(20)"))
             connection.execute(text("CREATE UNIQUE INDEX uq_students_card_uid ON students (card_uid)"))

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS subjects (
     subject_code VARCHAR(30) NOT NULL UNIQUE,
     subject_name VARCHAR(150) NOT NULL,
     description TEXT,
+    is_archived BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_subject_code (subject_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

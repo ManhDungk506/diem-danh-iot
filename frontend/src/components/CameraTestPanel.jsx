@@ -34,6 +34,7 @@ export default function CameraTestPanel() {
   const [pages, setPages] = useState([]);
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const before = pages.at(-1);
@@ -60,15 +61,28 @@ export default function CameraTestPanel() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [before, active, busy]);
 
-  async function change(action) {
-    if (action === 'delete' && !window.confirm('Xóa vĩnh viễn ảnh test này?')) return;
+  async function change(action, photo) {
+    if (action === 'delete' && !window.confirm(
+      `Xóa vĩnh viễn ảnh test của ${photo.mssv || 'thẻ chưa đăng ký'} chụp lúc ${timestamp(photo)}?`
+    )) return;
+    if (action === 'clear' && !window.confirm(
+      `Xóa vĩnh viễn toàn bộ ${data.total} ảnh test trên tất cả các trang? Ảnh đăng ký khuôn mặt và ảnh điểm danh vẫn được giữ nguyên.`
+    )) return;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       if (action === 'delete') {
-        await api.delete(`/camera-tests/photos/${selected.id}`);
+        const res = await api.delete(`/camera-tests/photos/${photo.id}`);
         setSelected(null);
-        if (photos.length === 1 && before) setPages(p => p.slice(0, -1));
+        setNotice(res.data.deleted ? 'Đã xóa ảnh test.' : 'Ảnh test đã được xóa trước đó.');
+        setData(prev => ({ ...prev, photos: prev.photos.filter(p => p.id !== photo.id), total: Math.max(0, prev.total - 1) }));
+        if (photos.length === 1 && photos[0].id === photo.id && before) setPages(p => p.slice(0, -1));
+      } else if (action === 'clear') {
+        const res = await api.delete('/camera-tests/photos', { params: { through_id: data.latest_id } });
+        setNotice(`Đã xóa ${res.data.deleted} ảnh test.`);
+        setData(prev => ({ ...prev, photos: [], more: false, total: 0, latest_id: null }));
+        setPages([]);
       } else {
         const res = await api.post('/camera-tests/' + action);
         setData(prev => ({ ...prev, ...res.data }));
@@ -96,36 +110,50 @@ export default function CameraTestPanel() {
               : 'Bật trong 5 phút để thử camera ESP32. Đầu đọc sẽ tạm ngừng điểm danh và cấp thẻ trong lúc test.'}
           </p>
         </div>
-        <button disabled={!data || busy} className={active ? 'btn text-rose-700' : 'btn primary'}
-          onClick={() => change(active ? 'stop' : 'start')}>
-          {active ? <><Square size={15}/>Dừng test</> : <><Play size={15}/>Bật test ảnh</>}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {data?.total > 0 && <button className="btn text-rose-700 hover:bg-rose-50" disabled={busy}
+            onClick={() => change('clear')}>
+            <Trash2 size={15}/>Xóa tất cả ảnh test ({data.total})
+          </button>}
+          <button disabled={!data || busy} className={active ? 'btn text-rose-700' : 'btn primary'}
+            onClick={() => change(active ? 'stop' : 'start')}>
+            {active ? <><Square size={15}/>Dừng test</> : <><Play size={15}/>Bật test ảnh</>}
+          </button>
+        </div>
       </div>
       {(error || loadError) && <p role="alert" className="error">{error || loadError}</p>}
+      {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
       {data && !photos.length && <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
         {active ? 'Ảnh sẽ tự hiện tại đây sau khi quét thẻ.' : 'Chưa có ảnh test.'}
       </p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         {photos.map((photo, i) => (
-          <button key={photo.id} onClick={() => setSelected(photo)} title="Xem ảnh gốc"
-            className="rounded-xl border border-slate-200 text-left overflow-hidden cursor-zoom-in hover:border-blue-500">
-            <div className="relative bg-slate-100">
-              <TestImage id={photo.id}/>
-              {!before && i === 0 && <span className="absolute top-2 left-2 bg-blue-600 text-white rounded px-1.5 py-0.5 text-[10px]">Mới nhất</span>}
-              <ZoomIn size={20} className="absolute bottom-2 right-2 bg-black/50 rounded p-0.5 text-white"/>
-            </div>
-            <div className="p-2 text-xs space-y-1">
-              <p className="font-semibold">{photo.mssv || 'Thẻ chưa đăng ký'}</p>
-              <p className="text-slate-500">{timestamp(photo)}</p>
-              <p>Độ nét {photo.sharpness}</p>
-            </div>
-          </button>
+          <div key={photo.id} className="flex flex-col rounded-xl border border-slate-200 overflow-hidden">
+            <button disabled={busy} onClick={() => setSelected(photo)} title="Xem ảnh gốc"
+              className="flex-1 text-left cursor-zoom-in hover:bg-blue-50">
+              <div className="relative bg-slate-100">
+                <TestImage id={photo.id}/>
+                {!before && i === 0 && <span className="absolute top-2 left-2 bg-blue-600 text-white rounded px-1.5 py-0.5 text-[10px]">Mới nhất</span>}
+                <ZoomIn size={20} className="absolute bottom-2 right-2 bg-black/50 rounded p-0.5 text-white"/>
+              </div>
+              <div className="p-2 text-xs space-y-1">
+                <p className="font-semibold">{photo.mssv || 'Thẻ chưa đăng ký'}</p>
+                <p className="text-slate-500">{timestamp(photo)}</p>
+                <p>Độ nét {photo.sharpness}</p>
+              </div>
+            </button>
+            <button disabled={busy} onClick={() => change('delete', photo)}
+              aria-label={`Xóa ảnh test ${photo.mssv || 'thẻ chưa đăng ký'} lúc ${timestamp(photo)}`}
+              className="flex items-center justify-center gap-1.5 border-t border-slate-100 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+              <Trash2 size={14}/>Xóa ảnh
+            </button>
+          </div>
         ))}
       </div>
       {(before || data?.more) && <div className="flex justify-end items-center gap-2">
-        {before && <button className="btn" onClick={() => setPages([])}>Mới nhất</button>}
-        <button className="btn" disabled={!before} onClick={() => setPages(p => p.slice(0, -1))}><ChevronLeft size={14}/>Mới hơn</button>
-        <button className="btn" disabled={!data.more} onClick={() => setPages(p => [...p, photos.at(-1).id])}>Cũ hơn<ChevronRight size={14}/></button>
+        {before && <button className="btn" disabled={busy} onClick={() => setPages([])}>Mới nhất</button>}
+        <button className="btn" disabled={busy || !before} onClick={() => setPages(p => p.slice(0, -1))}><ChevronLeft size={14}/>Mới hơn</button>
+        <button className="btn" disabled={busy || !data.more || !photos.length} onClick={() => setPages(p => [...p, photos.at(-1).id])}>Cũ hơn<ChevronRight size={14}/></button>
       </div>}
       {selected && <ManagementDialog title="Ảnh test từ ESP32" onClose={() => { setSelected(null); setError(''); }}>
         <div className="space-y-3 text-sm">
@@ -133,7 +161,7 @@ export default function CameraTestPanel() {
           <TestImage id={selected.id} large/>
           <p>Độ nét {selected.sharpness} · Độ sáng {selected.brightness}/255</p>
           {error && <p role="alert" className="error">{error}</p>}
-          <button className="btn text-rose-700" disabled={busy} onClick={() => change('delete')}><Trash2 size={15}/>Xóa ảnh</button>
+          <button className="btn text-rose-700" disabled={busy} onClick={() => change('delete', selected)}><Trash2 size={15}/>Xóa ảnh</button>
         </div>
       </ManagementDialog>}
     </section>
