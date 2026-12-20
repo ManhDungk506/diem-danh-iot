@@ -14,6 +14,7 @@ import { attendanceService } from '../services/attendanceService';
 import CameraPreview from '../components/CameraPreview';
 import QRScanner from '../components/QRScanner';
 import AttendanceResult from '../components/AttendanceResult';
+import AttendancePhoto from '../components/AttendancePhoto';
 import LCDSimulator from '../components/LCDSimulator';
 
 export default function AttendancePage() {
@@ -444,8 +445,8 @@ export default function AttendancePage() {
             <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 text-xs">
               {attendanceHistory.length > 0 ? (
                 attendanceHistory.map((rec) => (
-                  <div key={rec.id} className="py-2 flex items-center justify-between">
-                    <div>
+                  <div key={rec.id} className="py-2 flex items-center gap-3">
+                    <div className="flex-1">
                       <div className="font-semibold text-slate-800">{rec.student_name}</div>
                       <div className="font-mono text-[10px] text-slate-500">{rec.mssv}</div>
                     </div>
@@ -457,6 +458,7 @@ export default function AttendancePage() {
                         {new Date(rec.attendance_time).toLocaleTimeString('vi-VN')}
                       </div>
                     </div>
+                    <AttendancePhoto recordId={rec.has_photo && rec.id} name={rec.student_name} mssv={rec.mssv} time={rec.attendance_time}/>
                   </div>
                 ))
               ) : (

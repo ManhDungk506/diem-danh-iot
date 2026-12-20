@@ -9,7 +9,8 @@ from app.core.config import settings
 from app.db.init_db import init_db
 from app.ai.face_detector import FaceDetector
 from app.ai.face_embedder import FaceEmbedder
-from app.api.v1 import auth, students, classes, subjects, schedules, sessions, attendance, devices, reports
+from app.api.v1 import auth, students, classes, subjects, schedules, sessions, attendance, devices, reports, card_issues
+from app.api.v1 import camera_tests
 
 logging.basicConfig(
     level=logging.INFO,
@@ -70,6 +71,8 @@ app.mount("/data/faces", StaticFiles(directory=settings.UPLOAD_DIR), name="faces
 api_prefix = settings.API_V1_STR
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(students.router, prefix=api_prefix)
+app.include_router(card_issues.router, prefix=api_prefix)
+app.include_router(camera_tests.router, prefix=api_prefix)
 app.include_router(classes.router, prefix=api_prefix)
 app.include_router(subjects.router, prefix=api_prefix)
 app.include_router(schedules.router, prefix=api_prefix)

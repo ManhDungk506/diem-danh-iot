@@ -57,6 +57,7 @@ data/faces/*
 .env.*
 !.env.example
 backend/.env
+backend/.card-reader-key
 backend/.env.*
 !backend/.env.example
 frontend/.env

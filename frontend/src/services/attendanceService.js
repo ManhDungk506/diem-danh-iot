@@ -26,6 +26,10 @@ export const attendanceService = {
     return api.get(`/attendance/sessions/${sessionId}`);
   },
 
+  getPhoto(recordId, signal) {
+    return api.get(`/attendance/${recordId}/photo`, { responseType: 'blob', signal });
+  },
+
   getLogs(params = {}) {
     return api.get('/attendance/logs', { params });
   }

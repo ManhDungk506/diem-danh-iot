@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Download, Filter, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
+import { Download, Filter, RefreshCw, CheckCircle2 } from 'lucide-react';
+import AttendancePhoto from '../components/AttendancePhoto';
 import { attendanceService } from '../services/attendanceService';
 import { sessionService } from '../services/sessionService';
 import { reportService } from '../services/reportService';
@@ -100,6 +101,7 @@ export default function ReportsPage() {
                 <th className="py-3.5 px-4">MSSV</th>
                 <th className="py-3.5 px-4">Họ và Tên</th>
                 <th className="py-3.5 px-4">Trạng thái</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">Ảnh điểm danh</th>
                 <th className="py-3.5 px-4">Phương thức</th>
                 <th className="py-3.5 px-4">Độ tương đồng AI</th>
                 <th className="py-3.5 px-4">Mã thiết bị</th>
@@ -108,7 +110,7 @@ export default function ReportsPage() {
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {loading ? (
                 <tr>
-                  <td colSpan="7" className="text-center py-10 text-slate-400">
+                  <td colSpan="8" className="text-center py-10 text-slate-400">
                     Đang tải dữ liệu điểm danh...
                   </td>
                 </tr>
@@ -125,6 +127,9 @@ export default function ReportsPage() {
                         <CheckCircle2 className="w-3 h-3" /> Có mặt
                       </span>
                     </td>
+                    <td className="py-2 px-4 text-center">
+                      <AttendancePhoto recordId={r.has_photo && r.id} name={r.student_name} mssv={r.mssv} time={r.attendance_time}/>
+                    </td>
                     <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600">
                       {r.verification_method}
                     </td>
@@ -138,7 +143,7 @@ export default function ReportsPage() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center py-10 text-slate-400">
+                  <td colSpan="8" className="text-center py-10 text-slate-400">
                     Chưa có bản ghi điểm danh nào trong phạm vi tra cứu.
                   </td>
                 </tr>

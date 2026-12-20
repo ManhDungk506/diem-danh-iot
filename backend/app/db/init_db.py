@@ -17,7 +17,7 @@ from app.core.security import get_password_hash
 logger = logging.getLogger(__name__)
 
 def upgrade_schema(bind):
-    """Bổ sung cột cho CSDL SQLite/MySQL đã dùng trước khi có lịch học."""
+    """Bổ sung các cột mới cho CSDL SQLite/MySQL hiện có."""
     with bind.begin() as connection:
         inspector = inspect(connection)
         if "card_uid" not in {c["name"] for c in inspector.get_columns("students")}:
@@ -28,6 +28,9 @@ def upgrade_schema(bind):
                                     "REFERENCES course_schedules(id)"))
             connection.execute(text("CREATE INDEX ix_attendance_sessions_schedule_id "
                                     "ON attendance_sessions (schedule_id)"))
+        if "attendance_photo" not in {c["name"] for c in inspector.get_columns("attendance_records")}:
+            photo_type = "MEDIUMBLOB" if connection.dialect.name == "mysql" else "BLOB"
+            connection.execute(text(f"ALTER TABLE attendance_records ADD COLUMN attendance_photo {photo_type}"))
 
 
 def init_db(db: Session = None):

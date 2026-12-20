@@ -98,6 +98,58 @@ RfidReadResult rfid_poll_card() {
     return res;
 }
 
+RfidReadResult rfid_issue_card(const String& mssv,
+                              const std::function<bool(const String&, String&)>& authorize) {
+    RfidReadResult result;
+    result.status = RfidStatus::NO_CARD;
+    if (!mfrc522 || !mfrc522->PICC_IsNewCardPresent() || !mfrc522->PICC_ReadCardSerial()) {
+        return result;
+    }
+    result.uid = format_uid(mfrc522->uid);
+    result.status = RfidStatus::WRITE_ERROR;
+    // Keep one authenticated card selected until the read-back is complete.
+    do {
+        if (mssv.length() < 4 || mssv.length() > 16) {
+            result.error_message = "MSSV không vừa khối dữ liệu 16 byte.";
+            break;
+        }
+        if (mfrc522->PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_A,
+                MSSV_BLOCK_ADDR, &default_key, &mfrc522->uid) != MFRC522::STATUS_OK) {
+            result.error_message = "Không xác thực được thẻ. Hãy dùng MIFARE Classic trắng.";
+            break;
+        }
+        byte block[18], size = sizeof(block);
+        if (mfrc522->MIFARE_Read(MSSV_BLOCK_ADDR, block, &size) != MFRC522::STATUS_OK) {
+            result.error_message = "Không đọc được thẻ. Hãy giữ thẻ sát RC522.";
+            break;
+        }
+        bool blank = block[0] == 0x00 || block[0] == 0xFF;
+        for (byte i = 1; i < 16; ++i) blank = blank && block[i] == block[0];
+        if (!blank) {
+            result.error_message = "Thẻ đã chứa dữ liệu. Vui lòng dùng thẻ trắng.";
+            break;
+        }
+        if (!authorize(result.uid, result.error_message)) break;
+        byte expected[16] = {};
+        memcpy(expected, mssv.c_str(), mssv.length());
+        if (mfrc522->MIFARE_Write(MSSV_BLOCK_ADDR, expected, 16) != MFRC522::STATUS_OK) {
+            result.error_message = "Ghi thẻ thất bại. Kiểm tra thẻ trước khi thử lại.";
+            break;
+        }
+        size = sizeof(block);
+        if (mfrc522->MIFARE_Read(MSSV_BLOCK_ADDR, block, &size) != MFRC522::STATUS_OK ||
+            memcmp(block, expected, 16) != 0) {
+            result.error_message = "Không xác minh được MSSV sau khi ghi.";
+            break;
+        }
+        result.mssv = String(reinterpret_cast<const char*>(block), mssv.length());
+        result.status = RfidStatus::OK;
+    } while (false);
+    mfrc522->PICC_HaltA();
+    mfrc522->PCD_StopCrypto1();
+    return result;
+}
+
 bool rfid_write_mssv(const String& mssv, String& out_error) {
     if (!mfrc522) {
         out_error = "RC522 chua khoi tao";

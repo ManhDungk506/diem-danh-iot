@@ -175,7 +175,7 @@ export default function ClassesPage() {
           {form.first_week && form.last_week && <p className="text-xs bg-blue-50 p-3 text-blue-800 rounded-lg">
             {days[form.weekday]} hằng tuần từ {formatDate(addDays(form.first_week, Number(form.weekday)))} đến {formatDate(addDays(form.last_week, Number(form.weekday)))} · Giờ Việt Nam
           </p>}
-          {form.id && <p className="text-xs text-slate-600">Giữ nguyên buổi đã bắt đầu. Đổi tên khi giữ mã sẽ cập nhật tên môn cho tất cả các lớp dùng mã đó.</p>}
+          {form.id && <p className="text-xs text-slate-600">Giữ nguyên buổi đã bắt đầu hoặc đã mở điểm danh. Đổi tên khi giữ mã sẽ cập nhật tên môn cho tất cả các lớp dùng mã đó.</p>}
           {error && <p className="error">{error}</p>}
           <button className="btn primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu lịch học'}</button>
         </form>

@@ -1,5 +1,6 @@
 #include "api_manager.h"
 #include "config.h"
+#include "reader_key.h"
 #include "wifi_manager.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -28,6 +29,11 @@ static bool parse_server_url(String& out_host, uint16_t& out_port) {
     return out_host.length() > 0 && out_port > 0;
 }
 
+static void identify_reader(HTTPClient& http) {
+    http.addHeader("X-Reader-Code", DEVICE_CODE);
+    http.addHeader("X-Reader-Key", CARD_READER_KEY);
+}
+
 ApiPingResult api_ping_server() {
     ApiPingResult res;
     res.ok = false;
@@ -41,6 +47,8 @@ ApiPingResult api_ping_server() {
     String full_url = String(SERVER_BASE_URL) + API_PING_PATH;
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.begin(full_url);
+    identify_reader(http);
+    http.addHeader("X-Camera-Test", "1");
 
     int code = http.GET();
     if (code == 200) {
@@ -51,6 +59,9 @@ ApiPingResult api_ping_server() {
             res.ok = doc["online"] | false;
             res.active_session_code = doc["active_session_code"] | "";
             res.class_code = doc["class_code"] | "";
+            res.issue_id = doc["issue_id"] | "";
+            res.issue_mssv = doc["issue_mssv"] | "";
+            res.camera_test_id = doc["camera_test_id"] | "";
             res.active_count = doc["active_count"] | 0;
             res.subject_name = doc["subject_name"] | "";
             res.message = doc["message"] | "OK";
@@ -62,6 +73,57 @@ ApiPingResult api_ping_server() {
     }
     http.end();
     return res;
+}
+
+int api_send_camera_test(const String& test_id, const String& uid, uint8_t* jpeg, size_t length) {
+    HTTPClient http;
+    http.setTimeout(HTTP_TIMEOUT_MS);
+    http.begin(String(SERVER_BASE_URL) + "/api/v1/camera-tests/" + test_id + "/capture");
+    identify_reader(http);
+    http.addHeader("X-Card-UID", uid);
+    http.addHeader("Content-Type", "image/jpeg");
+    int code = http.POST(jpeg, length);
+    http.end();
+    return code;
+}
+
+static int post_issue(const String& issue, const char* action, JsonDocument& data, JsonDocument& response) {
+    HTTPClient http;
+    http.setTimeout(3500);
+    http.setConnectTimeout(2500);
+    http.begin(String(SERVER_BASE_URL) + "/api/v1/card-issues/" + issue + action);
+    identify_reader(http);
+    http.addHeader("Content-Type", "application/json");
+    String body;
+    serializeJson(data, body);
+    int status = http.POST(body);
+    if (status > 0) deserializeJson(response, http.getString());
+    http.end();
+    return status;
+}
+
+bool api_reserve_card(const String& issue, const String& uid, const String& mssv, String& error) {
+    JsonDocument data, response;
+    data["card_uid"] = uid;
+    int status = post_issue(issue, "/reserve", data, response);
+    if (status == 200 && mssv == (response["mssv"] | "")) return true;
+    error = response["detail"] | "Không thể xác nhận UID với máy chủ.";
+    return false;
+}
+
+bool api_report_card(const String& issue, const String& uid, const String& readback, const String& error) {
+    JsonDocument data;
+    data["card_uid"] = uid;
+    data["readback"] = readback;
+    data["error"] = error;
+    for (int i = 0; i < 3; ++i) {
+        JsonDocument response;
+        int status = post_issue(issue, "/result", data, response);
+        if (status == 200) return response["status"] == "completed";
+        if (status >= 400 && status < 500) return false;
+        delay(400);
+    }
+    return false;
 }
 
 ApiVerifyResult api_verify_attendance(const String& mssv, const String& uid, const uint8_t* jpeg_buf, size_t jpeg_len) {

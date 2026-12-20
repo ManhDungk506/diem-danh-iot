@@ -10,7 +10,7 @@ export default function ManagementDialog({ title, onClose, children }) {
   }, []);
 
   return (
-    <dialog ref={dialog} onCancel={onClose} aria-label={title}
+    <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose(); }} aria-label={title}
       className="m-auto w-[min(34rem,94vw)] rounded-2xl p-6 text-slate-800 shadow-xl backdrop:bg-slate-900/55">
       <div className="flex justify-between items-center mb-5 gap-3">
         <h3 className="text-lg font-bold">{title}</h3>

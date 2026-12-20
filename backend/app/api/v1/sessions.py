@@ -42,6 +42,11 @@ def get_roster(session_id: int, db: Session = Depends(get_db), user: User = Depe
     return SessionService(db).attendance_list(session_id, user)
 
 
+@router.post("/{session_id}/open-early", response_model=SessionResponse)
+def open_early(session_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return SessionService(db).open_early(session_id, user)
+
+
 @router.patch("/{session_id}/status", response_model=SessionResponse)
 def update_session_status(session_id: int, status_update: SessionStatusUpdate,
                           db: Session = Depends(get_db), user: User = Depends(get_current_user)):

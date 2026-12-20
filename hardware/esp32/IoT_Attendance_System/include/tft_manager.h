@@ -5,6 +5,8 @@
 void tft_init(SPIClass* spi_bus);
 void tft_show_boot(const String& subtitle);
 void tft_show_ready(const String& session_info = "");
+void tft_show_camera_test(const String& message, bool saved = false);
+void tft_show_card_issue(const String& mssv, const String& uid = "");
 void tft_show_verifying(const String& mssv);
 void tft_show_success(const String& mssv, const String& student_name, float score);
 void tft_show_failed(const String& error_title, const String& mssv, const String& reason);

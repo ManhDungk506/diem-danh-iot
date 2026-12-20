@@ -1,5 +1,6 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, func
-from sqlalchemy.orm import relationship
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, func, LargeBinary
+from sqlalchemy.dialects.mysql import MEDIUMBLOB
+from sqlalchemy.orm import relationship, deferred, column_property
 from app.db.base import Base
 
 class AttendanceRecord(Base):
@@ -10,6 +11,9 @@ class AttendanceRecord(Base):
     student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False)
     attendance_time = Column(DateTime, server_default=func.now(), nullable=False)
     status = Column(String(20), default="present", nullable=False) # 'present', 'late', 'excused'
+    # Danh sách chỉ cần biết ảnh có tồn tại, không tải toàn bộ JPEG.
+    attendance_photo = deferred(Column(LargeBinary().with_variant(MEDIUMBLOB(), "mysql"), nullable=True))
+    has_photo = column_property(attendance_photo.expression.is_not(None))
     verification_method = Column(String(50), default="QR_AND_FACE_AI", nullable=False)
     verification_score = Column(Float, nullable=True) # Cosine similarity score
     device_id = Column(Integer, ForeignKey("devices.id", ondelete="SET NULL"), nullable=True)

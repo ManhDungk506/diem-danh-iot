@@ -12,6 +12,8 @@ static String ready_message = "";
 static bool server_online = false;
 static String pending_write_mssv = "";
 static unsigned long last_ping_ms = 0;
+static String issue_id, issue_mssv;
+static String camera_test_id;
 
 // Xử lý lệnh từ Serial Monitor (Ví dụ: WRITE:22123456 hoặc PING)
 static void handle_serial_commands() {
@@ -38,7 +40,9 @@ static void handle_serial_commands() {
 }
 
 static void show_reader_state() {
-    if (server_online) tft_show_ready(ready_message);
+    if (issue_id.length()) tft_show_card_issue(issue_mssv);
+    else if (camera_test_id.length()) tft_show_camera_test("QUÉT THẺ");
+    else if (server_online) tft_show_ready(ready_message);
     else tft_show_connection_error(ready_message);
 }
 
@@ -52,12 +56,39 @@ static void refresh_schedule() {
             label = ping.class_code + " - " + ping.subject_name;
         else label = "";
     }
-    if (!last_ping_ms || server_online != ping.ok || ready_message != label) {
+    if (!last_ping_ms || server_online != ping.ok || ready_message != label ||
+        issue_id != ping.issue_id || camera_test_id != ping.camera_test_id) {
+        issue_id = ping.issue_id;
+        camera_test_id = ping.camera_test_id;
+        issue_mssv = ping.issue_mssv;
         ready_message = label;
         server_online = ping.ok;
         show_reader_state();
     }
     last_ping_ms = millis();
+}
+
+static void poll_card_issue() {
+    const auto result = rfid_issue_card(issue_mssv, [](const String& uid, String& error) {
+        return api_reserve_card(issue_id, uid, issue_mssv, error);
+    });
+    if (result.status == RfidStatus::NO_CARD) {
+        delay(65);
+        return;
+    }
+    bool bound = api_report_card(issue_id, result.uid, result.mssv, result.error_message);
+    if (bound) {
+        tft_show_card_issue(result.mssv, result.uid);
+    } else {
+        String reason = result.error_message;
+        if (!reason.length()) reason = "Đã ghi thẻ nhưng chưa xác nhận lưu UID. Kiểm tra dashboard.";
+        tft_show_failed("LỖI CẤP THẺ", issue_mssv, reason);
+    }
+    delay(RESULT_DISPLAY_MS);
+    issue_id = "";
+    issue_mssv = "";
+    last_ping_ms = 0;
+    refresh_schedule();
 }
 
 void setup() {
@@ -172,7 +203,16 @@ void loop() {
     // LUỒNG ĐIỂM DANH CHÍNH (MODE 0)
     // ========================================================================
 
+    // Dashboard issuance takes priority over attendance, even with no open session.
+    if (millis() - last_ping_ms >= (issue_id.length() || camera_test_id.length() ? 1500UL : 5000UL)) refresh_schedule();
+    if (issue_id.length()) {
+        pending_write_mssv = "";
+        poll_card_issue();
+        return;
+    }
+
     // 1. Nếu đang ở chế độ ghi thẻ qua Serial Monitor
+    if (camera_test_id.length()) pending_write_mssv = "";
     if (pending_write_mssv.length() > 0) {
         String err;
         if (rfid_write_mssv(pending_write_mssv, err)) {
@@ -185,8 +225,7 @@ void loop() {
         return;
     }
 
-    if (millis() - last_ping_ms >= 5000) refresh_schedule();
-    if (!server_online || !ready_message.length()) {
+    if (!server_online || (!ready_message.length() && !camera_test_id.length())) {
         delay(100);
         return;
     }
@@ -211,7 +250,8 @@ void loop() {
                   card.uid.c_str(), card.mssv.c_str());
 
     // 3. Hiển thị trạng thái 02: ĐANG XÁC MINH & cho sinh viên 600ms nhìn camera
-    tft_show_verifying(card.mssv.length() ? card.mssv : card.uid);
+    if (camera_test_id.length()) tft_show_camera_test("ĐANG CHỤP");
+    else tft_show_verifying(card.mssv.length() ? card.mssv : card.uid);
     delay(600);
 
     // 4. Chụp ảnh khuôn mặt từ OV3660
@@ -220,6 +260,19 @@ void loop() {
         tft_show_failed("LỖI CAMERA", card.mssv, "Không chụp được ảnh từ OV3660");
         delay(RESULT_DISPLAY_MS);
         show_reader_state();
+        return;
+    }
+
+    // Ảnh test không đi qua API điểm danh, kể cả khi phiên test vừa hết hạn.
+    if (camera_test_id.length()) {
+        int code = api_send_camera_test(camera_test_id, card.uid, fb->buf, fb->len);
+        camera_release_frame(fb);
+        Serial.printf("[TEST] HTTP %d\n", code);
+        if (code == 200) tft_show_camera_test("ĐÃ LƯU ẢNH", true);
+        else tft_show_failed("TEST ẢNH", "", code == 409 ? "Đã dừng test" : "Không lưu được ảnh");
+        delay(RESULT_DISPLAY_MS);
+        last_ping_ms = 0;
+        refresh_schedule();
         return;
     }
 

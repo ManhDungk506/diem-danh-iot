@@ -21,6 +21,18 @@ export const studentService = {
     return api.delete(`/students/${id}`);
   },
 
+  issueCard(studentId) {
+    return api.post(`/card-issues/students/${studentId}`);
+  },
+
+  getCardIssue(requestId) {
+    return api.get(`/card-issues/${requestId}`);
+  },
+
+  cancelCardIssue(requestId) {
+    return api.delete(`/card-issues/${requestId}`);
+  },
+
   registerFaceUpload(studentId, file) {
     const formData = new FormData();
     formData.append('file', file);

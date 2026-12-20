@@ -22,14 +22,35 @@ def closes_at(session):
 def session_status(session, now):
     if session.status == "closed" or now >= closes_at(session):
         return "closed"
-    return "pending" if now < session.start_time else "active"
+    if session.status == "active" or now >= session.start_time:
+        return "active"
+    return "pending"
 
 
 def open_now(now):
     return and_(AttendanceSession.status != "closed",
-                AttendanceSession.start_time <= now,
+                or_(AttendanceSession.status == "active", AttendanceSession.start_time <= now),
                 AttendanceSession.start_time > now - WINDOW,
                 AttendanceSession.end_time > now)
+
+
+def check_early_overlap(db, class_id, start, end, exclude_id=None):
+    """Prevent two overlapping scan windows for one class on a shared reader."""
+    if class_id is None or end <= start:
+        return
+    conflict = db.query(AttendanceSession).filter(
+        AttendanceSession.class_id == class_id,
+        AttendanceSession.id != exclude_id,
+        AttendanceSession.status != "closed",
+        AttendanceSession.end_time > start,
+        AttendanceSession.start_time > start - WINDOW,
+        or_(AttendanceSession.status == "active", AttendanceSession.start_time < end),
+    ).first()
+    if conflict:
+        raise AttendanceException(
+            409, "CLASS_CONFLICT",
+            "Thời gian điểm danh trùng với một buổi khác của lớp. Hãy chờ buổi đó đóng.",
+        )
 
 
 def roster(db, session):
@@ -65,7 +86,7 @@ class SessionService:
         if status == "active":
             query = query.filter(open_now(now))
         elif status == "pending":
-            query = query.filter(AttendanceSession.status != "closed", AttendanceSession.start_time > now)
+            query = query.filter(AttendanceSession.status == "pending", AttendanceSession.start_time > now)
         elif status == "closed":
             query = query.filter(or_(AttendanceSession.status == "closed",
                                      AttendanceSession.end_time <= now,
@@ -108,6 +129,8 @@ class SessionService:
         return [{
             "id": student.id, "mssv": student.mssv, "full_name": student.full_name,
             "attendance_time": by_student[student.id].attendance_time if student.id in by_student else None,
+            "photo_record_id": (by_student[student.id].id if student.id in by_student
+                                and by_student[student.id].has_photo else None),
         } for student in roster(self.db, session).order_by(Student.mssv)]
 
     def create_session(self, data, user):
@@ -124,10 +147,30 @@ class SessionService:
             raise AttendanceException(message="Môn học, lớp hoặc giảng viên không hợp lệ.")
         if self.db.query(AttendanceSession).filter_by(session_code=data.session_code).first():
             raise AttendanceException(400, "SESSION_EXISTS", "Mã buổi học đã tồn tại.")
-        session.status = session_status(session, local_now())
+        # Early opening is an explicit action, separate from creating a future session.
+        if session.status != "closed":
+            session.status = "pending"
+        now = local_now()
+        session.status = session_status(session, now)
+        if session.status != "closed":
+            check_early_overlap(self.db, session.class_id, max(session.start_time, now), closes_at(session))
         self.db.add(session)
         self.db.commit()
         return self.detail(session.id)
+
+    def open_early(self, session_id, user):
+        session = self.db.get(AttendanceSession, session_id, with_for_update=True)
+        if not session:
+            raise AttendanceException(404, "NOT_FOUND", "Không tìm thấy buổi học.")
+        check_owner(session, user)
+        now = local_now()
+        if session_status(session, now) != "pending":
+            raise AttendanceException(409, "NOT_PENDING", "Chỉ có thể mở sớm buổi học chưa bắt đầu.")
+
+        check_early_overlap(self.db, session.class_id, now, closes_at(session), session.id)
+        session.status = "active"
+        self.db.commit()
+        return self.detail(session_id)
 
     def close(self, session_id, user, confirm):
         students = self.attendance_list(session_id, user)

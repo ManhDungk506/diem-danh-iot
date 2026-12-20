@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Clock3, Square } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock3, Play, Square } from 'lucide-react';
 import ManagementDialog from '../components/ManagementDialog';
+import AttendancePhoto from '../components/AttendancePhoto';
 import { sessionService } from '../services/sessionService';
 import { addDays, days, errorText, formatDate, monday, today } from '../services/scheduleUtils';
 
@@ -16,7 +17,7 @@ const time = iso => iso.slice(11, 16);
 function SessionDetail({ session, onClose, refresh }) {
   const [students, setStudents] = useState(null);
   const [error, setError] = useState('');
-  const [closing, setClosing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [warning, setWarning] = useState('');
   useEffect(() => {
     let current = true;
@@ -31,18 +32,29 @@ function SessionDetail({ session, onClose, refresh }) {
     return () => { current = false; clearInterval(timer); };
   }, [session.id, session.status]);
 
-  async function closeAttendance(confirm) {
-    setClosing(true);
+  async function openEarly() {
+    setSaving(true);
     setError('');
     try {
-      await sessionService.updateStatus(session.id, 'closed', confirm);
-      refresh();
+      const { data } = await sessionService.openEarly(session.id);
+      refresh(data);
+    } catch (err) {
+      setError(errorText(err));
+    } finally { setSaving(false); }
+  }
+
+  async function closeAttendance(confirm) {
+    setSaving(true);
+    setError('');
+    try {
+      const { data } = await sessionService.updateStatus(session.id, 'closed', confirm);
+      refresh(data);
       onClose();
     } catch (err) {
       const detail = err.response?.data?.detail;
       if (detail?.error_code === 'INCOMPLETE') setWarning(detail.message);
       else setError(errorText(err));
-    } finally { setClosing(false); }
+    } finally { setSaving(false); }
   }
 
   const attended = students?.filter(s => s.attendance_time).length;
@@ -55,27 +67,54 @@ function SessionDetail({ session, onClose, refresh }) {
           <p className="mt-2">{labels[session.status]} · Hạn điểm danh {time(session.closes_at)}</p>
         </div>
         {error && <p className="error">{error}</p>}
+        {session.status === 'pending' && (
+          <div className="space-y-3 rounded-xl bg-blue-50 p-4">
+            <p className="text-blue-900">
+              Mở sớm cho phép quét thẻ ngay. Hạn điểm danh vẫn là {time(session.closes_at)} ngày {formatDate(session.closes_at)}.
+            </p>
+            <button className="btn primary" disabled={saving} onClick={openEarly}>
+              <Play size={15}/>{saving ? 'Đang mở…' : 'Mở điểm danh sớm'}
+            </button>
+          </div>
+        )}
         {students && <>
           <p className="font-bold text-emerald-700">{attended}/{students.length} đã điểm danh</p>
-          <ul className="divide-y divide-slate-100 max-h-[35vh] overflow-y-auto">
-            {students.map(s => <li key={s.id} className="py-2 flex items-center justify-between gap-2">
-              <div>{s.full_name}<div className="text-slate-500 text-xs font-mono">{s.mssv}</div></div>
-              {s.attendance_time ? <span className="text-emerald-700">{s.attendance_time.slice(11, 19)}</span>
-                : <span className="text-amber-700 text-xs">{session.status === 'closed' ? 'Vắng' : 'Chưa điểm danh'}</span>}
-            </li>)}
-          </ul>
+          <div className="max-h-[40vh] overflow-auto">
+            <table className="w-full text-left">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-xs text-slate-600">
+                <tr>
+                  <th className="p-2">Sinh viên</th>
+                  <th className="p-2">Tình trạng</th>
+                  <th className="p-2 text-center">Ảnh điểm danh</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {students.map(s => <tr key={s.id}>
+                  <td className="p-2">{s.full_name}<div className="text-slate-500 text-xs font-mono">{s.mssv}</div></td>
+                  <td className="p-2 text-xs">
+                    {s.attendance_time ? <div className="text-emerald-700">Có mặt
+                      <div className="tabular-nums text-slate-500">{s.attendance_time.slice(11, 19)}</div>
+                    </div> : <span className="text-amber-700">{session.status === 'closed' ? 'Vắng' : 'Chưa điểm danh'}</span>}
+                  </td>
+                  <td className="p-2 text-center">
+                    <AttendancePhoto recordId={s.photo_record_id} name={s.full_name} mssv={s.mssv} time={s.attendance_time}/>
+                  </td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
           {session.status === 'active' && (warning ? (
             <div className="rounded-xl bg-amber-50 text-amber-900 p-4 space-y-3" role="alert">
               <p>{warning} Sau khi đóng, sinh viên sẽ không thể điểm danh thêm.</p>
               <div className="flex flex-wrap gap-2">
                 <button className="btn" onClick={() => setWarning('')}>Tiếp tục điểm danh</button>
-                <button className="btn text-rose-700" disabled={closing} onClick={() => closeAttendance(true)}>Vẫn kết thúc</button>
+                <button className="btn text-rose-700" disabled={saving} onClick={() => closeAttendance(true)}>Vẫn kết thúc</button>
               </div>
             </div>
           ) : (
             <div className="flex flex-wrap justify-between gap-2">
               <Link to={'/attendance?session=' + session.id} className="btn primary">Quét thẻ</Link>
-              <button className="btn text-rose-700" disabled={closing} onClick={() => closeAttendance(false)}>
+              <button className="btn text-rose-700" disabled={saving} onClick={() => closeAttendance(false)}>
                 <Square size={14}/>Kết thúc điểm danh
               </button>
             </div>
@@ -92,7 +131,6 @@ export default function SessionsPage() {
   const week = monday(date && Number.isFinite(Date.parse(date)) ? date : today());
   const [sessions, setSessions] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const detail = sessions.find(s => s.id === selected);
@@ -109,7 +147,11 @@ export default function SessionsPage() {
     load();
     const timer = setInterval(load, 5000);
     return () => { current = false; clearInterval(timer); };
-  }, [week, revision]);
+  }, [week]);
+
+  function refresh(updated) {
+    setSessions(rows => rows.map(row => row.id === updated.id ? updated : row));
+  }
 
   const dates = days.map((_, i) => addDays(week, i));
   const slots = [...new Set(sessions.filter(s => dates.includes(s.start_time.slice(0, 10))).map(s => time(s.start_time)))].sort();
@@ -125,7 +167,7 @@ export default function SessionsPage() {
         <div>
           <h2 className="text-2xl font-bold">Quản lý buổi học</h2>
           <p className="text-sm mt-1 text-slate-500 flex items-center gap-2"><Clock3 size={15}/>
-            Tự mở điểm danh trong 30 phút đầu buổi theo giờ Việt Nam.
+            Điểm danh tự mở đúng giờ. Chọn buổi sắp diễn ra để mở sớm.
           </p>
         </div>
         <Link to="/classes" className="btn">Quản lý môn học</Link>
@@ -174,7 +216,7 @@ export default function SessionsPage() {
           {loading ? 'Đang tải…' : 'Tuần này chưa có buổi học.'}
         </p>}
       </div>
-      {detail && <SessionDetail session={detail} onClose={() => setSelected(null)} refresh={() => setRevision(n => n + 1)}/>}
+      {detail && <SessionDetail session={detail} onClose={() => setSelected(null)} refresh={refresh}/>}
     </div>
   );
 }

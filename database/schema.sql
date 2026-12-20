@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS students (
     INDEX idx_student_class (class_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS card_issues (
+    reader VARCHAR(50) PRIMARY KEY,
+    request_id VARCHAR(32) NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    mssv VARCHAR(30) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    card_uid VARCHAR(20),
+    message VARCHAR(255),
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 5. BẢNG FACE_PROFILES (Hồ sơ khuôn mặt tham chiếu AI)
 CREATE TABLE IF NOT EXISTS face_profiles (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -147,6 +159,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     student_id INT NOT NULL,
     attendance_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status ENUM('present', 'late', 'excused') NOT NULL DEFAULT 'present',
+    attendance_photo MEDIUMBLOB NULL,
     verification_method VARCHAR(50) NOT NULL DEFAULT 'QR_AND_FACE_AI',
     verification_score FLOAT,
     device_id INT,
@@ -158,6 +171,23 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     UNIQUE KEY uq_session_student (session_id, student_id),
     INDEX idx_attendance_session (session_id),
     INDEX idx_attendance_student (student_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS camera_tests (
+    reader VARCHAR(64) PRIMARY KEY,
+    test_id VARCHAR(32) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    last_ping DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS camera_test_photos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NULL,
+    captured_at DATETIME NOT NULL,
+    sharpness FLOAT NOT NULL,
+    brightness FLOAT NOT NULL,
+    photo MEDIUMBLOB NOT NULL,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 10. BẢNG VERIFICATION_LOGS (Nhật ký mọi lượt quét & xác minh AI)

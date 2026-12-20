@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
+from app.core.exceptions import AttendanceException
 from app.models.student import Student
 from app.models.face_profile import FaceProfile
 from app.models.attendance_session import AttendanceSession
@@ -181,6 +182,18 @@ class AttendanceService:
             return None
         nparr = np.frombuffer(img_bytes, np.uint8)
         return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+    @staticmethod
+    def _encode_attendance_photo(image: np.ndarray) -> bytes:
+        # Giữ toàn bộ khung hình đã xác minh và giới hạn dung lượng ảnh từ webcam.
+        edge = max(image.shape[:2])
+        if edge > 1280:
+            scale = 1280 / edge
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise AttendanceException(500, "PHOTO_STORAGE", "Không thể lưu ảnh điểm danh.")
+        return jpeg.tobytes()
 
     @staticmethod
     def map_result_code_to_esp32_status(result_code: str) -> str:
@@ -417,7 +430,10 @@ class AttendanceService:
             
         # 4. Gọi Module AI Face Verifier
         self.verifier = self.verifier or FaceVerifier()
-        ai_res = self.verifier.verify(query_img, face_profile.embedding)
+        ai_res = self.verifier.verify(
+            query_img, face_profile.embedding,
+            esp32_camera=verification_method == "RFID_AND_FACE_AI",
+        )
         result_code = ai_res["result_code"]
         score = ai_res["score"]
         is_match = ai_res["is_match"]
@@ -476,6 +492,7 @@ class AttendanceService:
                 student_id=student.id,
                 attendance_time=now_dt,
                 status="present",
+                attendance_photo=self._encode_attendance_photo(query_img),
                 verification_method=verification_method,
                 verification_score=score,
                 device_id=device_id

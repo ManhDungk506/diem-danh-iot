@@ -2,11 +2,13 @@ import cv2
 import numpy as np
 from typing import Tuple, Optional
 
+DEFAULT_BLUR_THRESHOLD = 40.0
+
 def check_image_quality(
     image: np.ndarray,
     min_width: int = 120,
     min_height: int = 120,
-    blur_threshold: float = 40.0,
+    blur_threshold: float = DEFAULT_BLUR_THRESHOLD,
     min_brightness: float = 35.0,
     max_brightness: float = 235.0
 ) -> Tuple[bool, Optional[str]]:

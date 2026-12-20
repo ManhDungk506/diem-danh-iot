@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     FACE_MATCH_THRESHOLD: float = 0.48  # Ngưỡng khớp chuẩn SFace (Chuẩn OpenCV Zoo là 0.363)
     FACE_UNCERTAIN_LOWER: float = 0.38  # Vùng nghi vấn
     FACE_DETECTION_CONFIDENCE: float = 0.75
+    ESP32_FACE_MATCH_THRESHOLD: float = 0.42
+    ESP32_BLUR_THRESHOLD: float = 5.0
     
     # Verification Limit
     MAX_VERIFICATION_ATTEMPTS: int = 3
@@ -26,6 +28,8 @@ class Settings(BaseSettings):
     
     # File Storage
     UPLOAD_DIR: str = "./data/faces"
+    CARD_READER_CODE: str = "DEV_ESP32_S3"
+    CARD_READER_KEY: str = ""
     
     model_config = SettingsConfigDict(
         env_file=".env",

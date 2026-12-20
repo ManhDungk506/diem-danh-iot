@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, Header, UploadFile, File, Form, HTTPException, Response
+from app.api.deps import get_current_user
+from app.api.v1.card_issues import reader_command
+from app.api.v1.camera_tests import test_command
+from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
-from datetime import date
 
 from app.db.database import get_db
 from app.models.attendance import AttendanceRecord
@@ -12,8 +14,8 @@ from app.schemas.attendance import (
     ESP32AttendanceResponse, ESP32StatusResponse
 )
 from app.services.attendance_service import AttendanceService
-from app.services.session_service import open_now, local_now
-from app.models import AttendanceSession
+from app.services.session_service import open_now, local_now, check_owner
+from app.models import AttendanceSession, User
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
@@ -39,20 +41,24 @@ def verify_attendance(request: AttendanceVerifyRequest, db: Session = Depends(ge
     return response
 
 @router.get("/esp32/status", response_model=ESP32StatusResponse)
-def esp32_status(db: Session = Depends(get_db)):
+def esp32_status(db: Session = Depends(get_db), x_reader_code: str = Header(""), x_reader_key: str = Header(""),
+                 x_camera_test: str = Header("")):
     """Endpoint nhẹ để ESP32-S3 kiểm tra kết nối Wi-Fi/Server và lấy buổi học đang mở."""
+    command = reader_command(db, x_reader_code, x_reader_key)
+    if not command and x_camera_test == "1":
+        command = test_command(db, x_reader_code, x_reader_key)
     active = db.query(AttendanceSession).filter(open_now(local_now())).order_by(AttendanceSession.id).all()
     active_session = active[0] if active else None
     if not active_session:
         return ESP32StatusResponse(
-            online=True,
+            online=True, **command,
             active_session_id=None,
             active_session_code=None,
             subject_name=None,
             message="Server OK - Chua co buoi hoc dang mo"
         )
     return ESP32StatusResponse(
-        online=True,
+        online=True, **command,
         active_count=len(active),
         class_code=active_session.class_obj.class_code if active_session.class_obj else None,
         class_name=active_session.class_obj.class_name if active_session.class_obj else None,
@@ -102,56 +108,61 @@ async def verify_esp32_attendance(
         processing_time_ms=res.processing_time_ms
     )
 
+@router.get("/{record_id}/photo")
+def get_attendance_photo(record_id: int, db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    record = db.get(AttendanceRecord, record_id)
+    if not record:
+        raise HTTPException(404, "Không tìm thấy bản ghi điểm danh.")
+    check_owner(record.session, user)
+    photo = record.attendance_photo
+    if not photo:
+        raise HTTPException(404, "Bản ghi này chưa có ảnh điểm danh.")
+    return Response(content=photo, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+def _records(db, user, session_id, student_id=None, limit=None):
+    query = db.query(AttendanceRecord).options(
+        joinedload(AttendanceRecord.student), joinedload(AttendanceRecord.device))
+    if user.role != "admin":
+        query = query.join(AttendanceRecord.session).filter(AttendanceSession.lecturer_id == user.id)
+    if session_id is not None:
+        query = query.filter(AttendanceRecord.session_id == session_id)
+    if student_id is not None:
+        query = query.filter(AttendanceRecord.student_id == student_id)
+    records = query.order_by(AttendanceRecord.attendance_time.desc()).limit(limit).all()
+    return [{
+        "id": r.id,
+        "session_id": r.session_id,
+        "student_id": r.student_id,
+        "mssv": r.student.mssv if r.student else None,
+        "student_name": r.student.full_name if r.student else None,
+        "attendance_time": r.attendance_time,
+        "status": r.status,
+        "has_photo": r.has_photo,
+        "verification_method": r.verification_method,
+        "verification_score": r.verification_score,
+        "device_code": r.device.device_code if r.device else None
+    } for r in records]
+
+
 @router.get("", response_model=List[AttendanceRecordResponse])
 def get_attendance_records(
     session_id: Optional[int] = None,
     student_id: Optional[int] = None,
     limit: int = 100,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     """Tra cứu lịch sử bản ghi điểm danh."""
-    query = db.query(AttendanceRecord)
-    if session_id:
-        query = query.filter(AttendanceRecord.session_id == session_id)
-    if student_id:
-        query = query.filter(AttendanceRecord.student_id == student_id)
-        
-    records = query.order_by(AttendanceRecord.attendance_time.desc()).limit(limit).all()
-    result = []
-    for r in records:
-        result.append({
-            "id": r.id,
-            "session_id": r.session_id,
-            "student_id": r.student_id,
-            "mssv": r.student.mssv if r.student else None,
-            "student_name": r.student.full_name if r.student else None,
-            "attendance_time": r.attendance_time,
-            "status": r.status,
-            "verification_method": r.verification_method,
-            "verification_score": r.verification_score,
-            "device_code": r.device.device_code if r.device else None
-        })
-    return result
+    return _records(db, user, session_id, student_id, limit)
 
 @router.get("/sessions/{session_id}", response_model=List[AttendanceRecordResponse])
-def get_session_attendance(session_id: int, db: Session = Depends(get_db)):
+def get_session_attendance(session_id: int, db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user)):
     """Lấy danh sách sinh viên đã điểm danh trong một buổi học."""
-    records = db.query(AttendanceRecord).filter(AttendanceRecord.session_id == session_id).all()
-    result = []
-    for r in records:
-        result.append({
-            "id": r.id,
-            "session_id": r.session_id,
-            "student_id": r.student_id,
-            "mssv": r.student.mssv if r.student else None,
-            "student_name": r.student.full_name if r.student else None,
-            "attendance_time": r.attendance_time,
-            "status": r.status,
-            "verification_method": r.verification_method,
-            "verification_score": r.verification_score,
-            "device_code": r.device.device_code if r.device else None
-        })
-    return result
+    return _records(db, user, session_id)
 
 @router.get("/logs", response_model=List[VerificationLogResponse])
 def get_verification_logs(

@@ -12,6 +12,8 @@ import {
 import { Link } from 'react-router-dom';
 import { sessionService } from '../services/sessionService';
 import { reportService } from '../services/reportService';
+import { authService } from '../services/authService';
+import CameraTestPanel from '../components/CameraTestPanel';
 
 export default function DashboardPage() {
   const [classes, setClasses] = useState([]);
@@ -110,6 +112,8 @@ export default function DashboardPage() {
           );
         })}
       </div>
+
+      {authService.getCurrentUser()?.role === 'admin' && <CameraTestPanel/>}
 
       <section>
         <div className="flex items-center justify-between mb-3">

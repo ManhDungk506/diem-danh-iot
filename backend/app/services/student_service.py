@@ -1,13 +1,15 @@
 import os
-import time
-import base64
+import re
+from pathlib import Path
+from uuid import uuid4
 import cv2
 import numpy as np
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.exc import IntegrityError
 from app.models.enrollment import Enrollment
-from fastapi import UploadFile
+from app.models.card_issue import CardIssue
+from app.services.session_service import local_now
 
 from app.core.config import settings
 from app.models.student import Student
@@ -82,6 +84,11 @@ class StudentService:
     def _save(self, student: Student) -> Student:
         if student.class_id is not None and not self.db.get(ClassModel, student.class_id):
             raise AttendanceException(message="Lớp học không tồn tại.")
+        if student.card_uid and self.db.query(CardIssue).filter(
+            CardIssue.status == "writing", CardIssue.expires_at > local_now(),
+            CardIssue.card_uid == student.card_uid,
+        ).first():
+            raise AttendanceException(409, "UID_RESERVED", "Đầu đọc đang ghi UID này.")
         self.db.add(student)
         try:
             self.db.commit()
@@ -96,18 +103,58 @@ class StudentService:
         if not student:
             raise AttendanceException(status_code=404, error_code="NOT_FOUND", message="Không tìm thấy sinh viên.")
             
-        for key, value in student_in.model_dump(exclude_unset=True).items():
+        changes = student_in.model_dump(exclude_unset=True)
+        if any(key in changes and changes[key] != getattr(student, key) for key in ("mssv", "card_uid")):
+            busy = self.db.query(CardIssue).filter(
+                CardIssue.expires_at > local_now(), CardIssue.status.in_(("waiting", "ready", "writing")),
+                CardIssue.student_id == student_id,
+            ).first()
+            if busy:
+                raise AttendanceException(409, "CARD_BUSY", "Hãy hoàn tất hoặc hủy cấp thẻ trước khi sửa.")
+        for key, value in changes.items():
             if value is not None or key == "card_uid":
                 setattr(student, key, value)
         return self._save(student)
+
+    def _commit_face_change(self, previous, new_image=None):
+        """Only remove an unshared image inside our own storage. Restore it on rollback."""
+        removed = {}
+        try:
+            self.db.flush()
+            root = Path(settings.UPLOAD_DIR).resolve()
+            referenced = {Path(ref).resolve() for ref, in self.db.query(FaceProfile.image_reference)} if previous else set()
+            for path in previous:
+                if (path.is_symlink() or path.resolve().parent != root or not path.is_file()
+                        or path.resolve() in referenced):
+                    continue
+                backup = path.read_bytes()
+                path.unlink()
+                removed[path] = backup
+            self.db.commit()
+        except Exception as exc:
+            self.db.rollback()
+            for path, content in removed.items():
+                path.write_bytes(content)
+            if new_image:
+                new_image.unlink(missing_ok=True)
+            if isinstance(exc, OSError):
+                raise AttendanceException(500, "FACE_STORAGE", "Không thể cập nhật tệp ảnh khuôn mặt.") from exc
+            raise
 
     def delete_student(self, student_id: int) -> bool:
         student = self.get_student_by_id(student_id)
         if not student:
             return False
+        images = set()
+        if student.face_profile:
+            images.add(Path(student.face_profile.image_reference))
+        # Older versions kept old uploads named MSSV_unixSeconds.jpg.
+        legacy = re.compile(re.escape(student.mssv) + r"_[0-9]{10}\.jpg")
+        images.update(p for p in Path(settings.UPLOAD_DIR).iterdir() if legacy.fullmatch(p.name))
+        self.db.query(CardIssue).filter_by(student_id=student.id).delete()
         self.db.query(Enrollment).filter_by(student_id=student.id).delete()
         self.db.delete(student)
-        self.db.commit()
+        self._commit_face_change(images)
         return True
 
     def register_face_from_image(
@@ -132,7 +179,7 @@ class StudentService:
             
         # 1. Giải mã ảnh
         nparr = np.frombuffer(image_bytes, np.uint8)
-        image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        image = cv2.imdecode(nparr, cv2.IMREAD_COLOR) if nparr.size else None
         if image is None:
             raise AttendanceException(status_code=400, error_code="INVALID_IMAGE", message="Không thể giải mã file ảnh tải lên.")
             
@@ -153,12 +200,15 @@ class StudentService:
         embedding_json = self.embedder.embedding_to_json(embedding)
         
         # 5. Lưu ảnh gốc an toàn
-        safe_filename = f"{student.mssv}_{int(time.time())}.jpg"
-        save_path = os.path.join(settings.UPLOAD_DIR, safe_filename)
-        cv2.imwrite(save_path, image)
+        image_path = Path(settings.UPLOAD_DIR) / f"{uuid4().hex}.jpg"
+        save_path = str(image_path)
+        ok, encoded = cv2.imencode(".jpg", image)
+        if not ok:
+            raise AttendanceException(500, "FACE_STORAGE", "Không thể mã hóa ảnh khuôn mặt.")
         
         # 6. Lưu / cập nhật bảng face_profiles
         face_profile = self.db.query(FaceProfile).filter(FaceProfile.student_id == student.id).first()
+        previous = [Path(face_profile.image_reference)] if face_profile else []
         if not face_profile:
             face_profile = FaceProfile(
                 student_id=student.id,
@@ -176,6 +226,11 @@ class StudentService:
             face_profile.registration_status = "active"
             face_profile.registered_by = registered_by_user_id
             
-        self.db.commit()
+        try:
+            image_path.write_bytes(encoded.tobytes())
+        except OSError as exc:
+            image_path.unlink(missing_ok=True)
+            raise AttendanceException(500, "FACE_STORAGE", "Không thể lưu ảnh khuôn mặt.") from exc
+        self._commit_face_change(previous, image_path)
         self.db.refresh(face_profile)
         return face_profile

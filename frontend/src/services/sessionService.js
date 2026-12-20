@@ -13,6 +13,10 @@ export const sessionService = {
     return api.post('/sessions', data);
   },
 
+  openEarly(id) {
+    return api.post(`/sessions/${id}/open-early`);
+  },
+
   updateStatus(id, status, confirmIncomplete = false) {
     return api.patch(`/sessions/${id}/status`, { status, confirm_incomplete: confirmIncomplete });
   },

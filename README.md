@@ -5,12 +5,23 @@
 
 ## Sử dụng dashboard và thời khóa biểu
 
-- **Quản lý lớp và sinh viên** — Chọn lớp trên trang tổng quan hoặc trong danh sách lớp. Admin có thể thêm, sửa, xóa sinh viên, gán UID thẻ và đăng ký khuôn mặt bằng webcam hoặc ảnh tải lên. UID có 8, 14 hoặc 20 ký tự hex, có thể nhập dạng `04:AB:12:CD`. Để trống để bỏ liên kết thẻ.
+- **Test ảnh** — Admin vào **Tổng quan (Dashboard)**, chọn **Bật test ảnh** và chờ TFT hiện **TEST ẢNH**. Mỗi lần quét thẻ, ESP32 gửi ảnh JPEG gốc vào lịch sử test riêng, kể cả khi ảnh mờ hoặc thẻ chưa đăng ký. Nhấn ảnh để xem lớn, kiểm tra độ nét, độ sáng hoặc xóa. Chế độ này tạm ngừng điểm danh và cấp thẻ trên đầu đọc, tự tắt sau 5 phút hoặc khi nhấn **Dừng test**. Ảnh vẫn được lưu sau khi dừng. Chỉ admin xem được ảnh test.
+
+- **Ảnh điểm danh** — Trong chi tiết buổi học hoặc báo cáo, nhấn ảnh bên cạnh tình trạng điểm danh để phóng to. Admin và giảng viên phụ trách buổi học có thể xem ảnh. Hệ thống chỉ lưu ảnh camera khi điểm danh thành công, cùng bản ghi điểm danh. Những lượt trước khi cập nhật sẽ hiện **Chưa có ảnh**.
+
+- **Quản lý lớp và sinh viên** — Đăng nhập bằng tài khoản admin, chọn lớp rồi nhấn **Thêm sinh viên** ở góc phải. Trong cột **Thao tác**, nhấn **Chi tiết** để xem hồ sơ hoặc **Thêm khuôn mặt** để chọn ảnh JPG/PNG từ máy, xem trước và lưu. Có thể thay ảnh hoặc chụp bằng webcam trong trang chi tiết.
+- **Cấp thẻ** — Tại cột **UID thẻ**, nhấn **Cấp thẻ**. Chờ màn hình ESP32 hiện đúng MSSV, rồi đặt thẻ MIFARE Classic trắng lên RC522 và giữ yên đến khi có kết quả. Đầu đọc kiểm tra UID, ghi MSSV (4–16 ký tự ASCII) vào khối 4 rồi đọc lại. UID chỉ xuất hiện sau khi xác minh thành công. Nếu chưa quét, có thể hủy hoặc để yêu cầu hết hạn sau 90 giây. Trong lúc cấp thẻ, đầu đọc tạm dừng điểm danh.
+- **Xóa sinh viên** — Sau khi xác nhận, hệ thống xóa liên kết UID, yêu cầu cấp thẻ, hồ sơ và ảnh khuôn mặt, đăng ký học và các bản ghi điểm danh của sinh viên. Thao tác này không xóa MSSV đã ghi trên thẻ vật lý.
 - **Quản lý môn học** — Chọn **Xếp lịch** từ danh mục có sẵn hoặc **Thêm môn học**. Mỗi lịch gồm học kỳ, lớp, giảng viên, tuần đầu và cuối, thứ và khung giờ. Chọn cùng mã để xếp thêm lớp hoặc buổi khác trong tuần. Bộ lọc mặc định chọn học kỳ 1 từ tháng 8 đến tháng 12, học kỳ 2 từ tháng 1 đến tháng 5 và học kỳ 3 từ tháng 6 đến tháng 7. Có thể đổi học kỳ thủ công.
-- **Quản lý buổi học** — Chọn tuần và nhấn vào ô môn học để xem danh sách đã điểm danh và còn thiếu. Giảng viên quản lý lịch của mình, admin quản lý tất cả. Nếu còn sinh viên chưa điểm danh, chọn **Vẫn kết thúc** để xác nhận đóng sớm. Việc sửa lịch giữ lại những buổi đã bắt đầu.
+- **Quản lý buổi học** — Chọn tuần và nhấn vào ô môn học để xem danh sách đã điểm danh và còn thiếu. Giảng viên quản lý lịch của mình, admin quản lý tất cả. Nếu còn sinh viên chưa điểm danh, chọn **Vẫn kết thúc** để xác nhận đóng sớm. Việc sửa lịch giữ lại những buổi đã bắt đầu hoặc đã mở điểm danh.
+- **Mở điểm danh sớm** — Admin hoặc giảng viên phụ trách chọn một buổi sắp diễn ra rồi nhấn **Mở điểm danh sớm**. Web và ESP32 nhận lượt quét ngay. Ví dụ, nếu mở từ 06:45 cho buổi học bắt đầu lúc 07:00 và kết thúc lúc 09:00, hạn điểm danh vẫn là 07:30. Hệ thống chặn mở trùng giờ điểm danh của cùng một lớp và không mở lại buổi đã đóng.
 - **Giờ điểm danh** — Máy chủ dùng giờ Việt Nam (UTC+7). Ví dụ, buổi 07:00–09:00 nhận điểm danh từ 07:00 đến trước 07:30. Buổi ngắn hơn 30 phút đóng khi hết giờ học. Trạng thái được tính khi truy vấn và khi xác minh, không cần mở dashboard liên tục. Web và màn hình ESP32 cập nhật mỗi 5 giây.
 - **Nâng cấp** — Khởi động lại backend để tự tạo bảng lịch học và thêm các cột còn thiếu. Không cần chạy lại `seed_demo_data.py` vì script đó xóa dữ liệu. Các buổi cũ vẫn xem được theo ngày trong thời khóa biểu. Nạp firmware mới để gửi UID và hiển thị lớp, môn trên TFT. Nếu nhiều lớp đang mở cùng lúc, máy chủ chọn buổi theo lớp của sinh viên. Thẻ cũ chứa MSSV vẫn dùng được cho hồ sơ chưa gán UID.
 
+
+### Kết nối đầu đọc với trang quản lý
+
+Chạy `scripts\upload-firmware.bat`, chọn cổng USB của ESP32-S3 và dùng `SYSTEM_RUN_MODE 0`. Khi build tại thư mục dự án, PlatformIO tự tạo khóa ghép nối trong `backend/.card-reader-key` và đưa vào firmware. Tệp này được bỏ qua khi commit. Nếu backend chạy ở máy khác, cấu hình cùng khóa qua biến môi trường `CARD_READER_KEY` bên backend. Mã đầu đọc mặc định là `DEV_ESP32_S3`. Nếu đổi `DEVICE_CODE` trong firmware, đặt `CARD_READER_CODE` tương ứng trên backend.
 
 ## 1. Giới thiệu & Trạng thái kiểm chứng hiện tại
 
@@ -18,9 +29,9 @@ Hệ thống hỗ trợ điểm danh tự động kết hợp **xác thực th�
 
 > **Trạng thái kiểm chứng tính đến hiện tại:**
 > - **Firmware ESP32-S3 (PlatformIO):** Đã biên dịch thành công (**build SUCCESS** ra `firmware.bin` cho cấu hình `esp32-s3-devkitc-1` 16MB Flash + OPI PSRAM).
-> - **Backend FastAPI & AI:** Đã vượt qua **27/27 bài kiểm thử** (`pytest -v`), bao gồm xác thực JWT, chuẩn hóa QR, kiểm tra chất lượng ảnh, Cosine Similarity, chống điểm danh trùng trong cơ sở dữ liệu, lịch theo tuần, UID, giới hạn 30 phút và API multipart cho ESP32-S3.
+> - **Backend FastAPI & AI:** Đã vượt qua **45/45 bài kiểm thử** (`pytest -v`), bao gồm xác thực JWT, chuẩn hóa QR, đăng ký và xóa ảnh, phát hiện khuôn mặt ở nhiều kích thước ảnh, cấp thẻ, chống điểm danh trùng, lịch theo tuần, mở điểm danh sớm, giới hạn 30 phút và API multipart cho ESP32-S3.
 > - **Frontend React + Vite:** Đã build production (`npm run build`) thành công. Các trang dashboard đã được kiểm tra render bằng React trên Node.js.
-> - **Phần cứng thật (ESP32-S3-N16R8, OV3660, RC522, ST7789):** **Chưa kiểm thử trên phần cứng thật** (chỉ mới hoàn thiện mã nguồn firmware, sơ đồ nối dây và biên dịch kiểm tra trước khi đấu nối thực tế).
+> - **Phần cứng thật** — Đã nạp firmware lên ESP32-S3 qua COM5 và kiểm tra kết nối tới backend bằng lệnh `PING`. Cần thử ghi và đọc lại MSSV trên thẻ MIFARE Classic thật, kiểm tra màn hình TFT và xác minh ảnh từ OV3660.
 
 ---
 
@@ -52,8 +63,8 @@ Hệ thống gồm 3 khối chính giao tiếp qua REST API HTTP:
 - **Backend:** Python 3.13, FastAPI, SQLAlchemy ORM, PyMySQL / SQLite, Bcrypt, PyJWT, Swagger UI (`/docs`).
 - **AI & Computer Vision:**
   - **YuNet (`cv2.FaceDetectorYN`):** Phát hiện khuôn mặt và 5 điểm mốc (landmarks).
-  - **SFace (`cv2.FaceRecognizerSF`):** Trích xuất vector đặc trưng 128 chiều, so khớp bằng Cosine Similarity (ngưỡng khớp hiệu chỉnh `0.48`, vùng nghi vấn `[0.38 - 0.48]`).
-  - **Kiểm tra chất lượng ảnh:** Lọc ảnh mờ (Laplacian variance) và thiếu/chói sáng trước khi nhận diện.
+  - **SFace (`cv2.FaceRecognizerSF`):** Trích xuất vector đặc trưng 128 chiều, so khớp bằng Cosine Similarity. Ngưỡng khớp mặc định là `0.48` với webcam và `0.42` với quét thẻ ESP32 (`ESP32_FACE_MATCH_THRESHOLD`). Điểm từ `0.38` đến dưới ngưỡng khớp yêu cầu thử lại.
+  - **Kiểm tra chất lượng ảnh:** Độ nét tối thiểu (phương sai Laplacian) là `40` với ảnh đăng ký và webcam, `5` với quét thẻ ESP32 (`ESP32_BLUR_THRESHOLD`). Hệ thống vẫn kiểm tra ánh sáng và yêu cầu đúng một khuôn mặt. Hạ ngưỡng có thể làm tăng số lần nhận nhầm.
   - *Lưu ý phạm vi:* Chức năng Liveness Detection (chống giả mạo ảnh in/màn hình) hiện ở trạng thái chưa kích hoạt (`is_active = False` trong `backend/app/ai/liveness.py`).
 - **Frontend:** React 19, Vite, Tailwind CSS v4, Axios, Lucide Icons, `jsQR` (đọc QR trên webcam), Web Audio API (mô phỏng tiếng bíp Buzzer).
 - **Database:** MySQL 8.0 (qua `database/schema.sql` hoặc `docker-compose.yml`) và SQLite fallback cho môi trường dev nhanh.

@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <SPI.h>
+#include <functional>
 
 enum class RfidStatus {
     NO_CARD,
@@ -20,4 +21,6 @@ struct RfidReadResult {
 
 bool rfid_init(SPIClass* spi_bus);
 RfidReadResult rfid_poll_card();
+RfidReadResult rfid_issue_card(const String& mssv,
+    const std::function<bool(const String&, String&)>& authorize);
 bool rfid_write_mssv(const String& mssv, String& out_error);

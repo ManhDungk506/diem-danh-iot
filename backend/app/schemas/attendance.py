@@ -58,6 +58,9 @@ class ESP32AttendanceResponse(BaseModel):
 
 class ESP32StatusResponse(BaseModel):
     online: bool
+    camera_test_id: Optional[str] = None
+    issue_id: Optional[str] = None
+    issue_mssv: Optional[str] = None
     active_session_id: Optional[int] = None
     active_session_code: Optional[str] = None
     class_code: Optional[str] = None
@@ -74,6 +77,7 @@ class AttendanceRecordResponse(BaseModel):
     student_name: Optional[str] = None
     attendance_time: datetime
     status: str
+    has_photo: bool
     verification_method: str
     verification_score: Optional[float] = None
     device_code: Optional[str] = None

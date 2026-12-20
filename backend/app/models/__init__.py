@@ -4,6 +4,8 @@ from app.models.class_model import ClassModel
 from app.models.subject import Subject
 from app.models.course_schedule import CourseSchedule
 from app.models.student import Student
+from app.models.card_issue import CardIssue
+from app.models.camera_test import CameraTest, CameraTestPhoto
 from app.models.face_profile import FaceProfile
 from app.models.enrollment import Enrollment
 from app.models.attendance_session import AttendanceSession
@@ -18,6 +20,9 @@ __all__ = [
     "Subject",
     "CourseSchedule",
     "Student",
+    "CardIssue",
+    "CameraTest",
+    "CameraTestPhoto",
     "FaceProfile",
     "Enrollment",
     "AttendanceSession",

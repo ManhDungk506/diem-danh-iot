@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 from typing import Dict, Any, Tuple, Optional
 from app.core.config import settings
-from app.ai.image_quality import check_image_quality
+from app.ai.image_quality import DEFAULT_BLUR_THRESHOLD, check_image_quality
 from app.ai.face_detector import FaceDetector
 from app.ai.face_embedder import FaceEmbedder
 
@@ -32,10 +32,12 @@ class FaceVerifier:
     def verify(
         self,
         query_image: np.ndarray,
-        reference_embedding_json: str
+        reference_embedding_json: str,
+        *,
+        esp32_camera: bool = False,
     ) -> Dict[str, Any]:
         """
-        Quy trình xác minh khuôn mặt từ ảnh webcam với vector tham chiếu:
+        Quy trình xác minh khuôn mặt từ ảnh webcam hoặc ESP32 với vector tham chiếu:
         1. Kiểm tra chất lượng ảnh (độ nét, ánh sáng)
         2. Phát hiện khuôn mặt (YuNet)
         3. Trích xuất đặc trưng (SFace)
@@ -45,7 +47,9 @@ class FaceVerifier:
         start_time = time.perf_counter()
         
         # 1. Kiểm tra chất lượng ảnh
-        is_quality_ok, quality_err = check_image_quality(query_image)
+        blur_threshold = settings.ESP32_BLUR_THRESHOLD if esp32_camera else DEFAULT_BLUR_THRESHOLD
+        match_threshold = settings.ESP32_FACE_MATCH_THRESHOLD if esp32_camera else self.match_threshold
+        is_quality_ok, quality_err = check_image_quality(query_image, blur_threshold=blur_threshold)
         if not is_quality_ok:
             proc_time = (time.perf_counter() - start_time) * 1000
             return {
@@ -87,18 +91,18 @@ class FaceVerifier:
         proc_time = (time.perf_counter() - start_time) * 1000
         
         # 5. Phân loại theo ngưỡng đã hiệu chỉnh
-        if score >= self.match_threshold:
+        if score >= match_threshold:
             result_code = "MATCH"
             is_match = True
             reason = None
         elif score >= self.uncertain_lower:
             result_code = "UNCERTAIN"
             is_match = False
-            reason = f"Độ tương đồng chưa chắc chắn ({score:.3f} nằm trong khoảng nghi vấn [{self.uncertain_lower:.2f} - {self.match_threshold:.2f}]). Vui lòng thử lại với góc nhìn thẳng hơn."
+            reason = f"Độ tương đồng chưa chắc chắn ({score:.3f} nằm trong khoảng nghi vấn [{self.uncertain_lower:.2f} - {match_threshold:.2f}]). Vui lòng thử lại với góc nhìn thẳng hơn."
         else:
             result_code = "NO_MATCH"
             is_match = False
-            reason = f"Khuôn mặt không khớp với hồ sơ sinh viên (Điểm tương đồng: {score:.3f} < ngưỡng {self.match_threshold:.2f})."
+            reason = f"Khuôn mặt không khớp với hồ sơ sinh viên (Điểm tương đồng: {score:.3f} < ngưỡng {match_threshold:.2f})."
             
         return {
             "result_code": result_code,

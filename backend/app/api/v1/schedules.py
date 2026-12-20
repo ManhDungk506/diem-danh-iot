@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.deps import get_current_user
 from app.db.database import get_db
 from app.models import AttendanceSession, ClassModel, CourseSchedule, Subject, User
-from app.services.session_service import check_owner, local_now, session_status
+from app.services.session_service import check_early_overlap, check_owner, closes_at, local_now, session_status
 
 router = APIRouter(prefix="/schedules", tags=["Course schedules"])
 
@@ -96,7 +96,7 @@ def save_schedule(db, data, user, row=None):
         history = row and db.query(AttendanceSession).filter(
             AttendanceSession.subject_id == row.subject_id,
             or_(AttendanceSession.schedule_id.is_(None), AttendanceSession.start_time <= local_now(),
-                AttendanceSession.status == "closed")).first()
+                AttendanceSession.status != "pending")).first()
         if row and not shared and not history and user.role == "admin":
             subject = row.subject
             subject.subject_code = code
@@ -110,7 +110,7 @@ def save_schedule(db, data, user, row=None):
     if row:
         # Keep started sessions and their attendance, even after an early closure.
         for old in db.query(AttendanceSession).filter_by(schedule_id=row.id):
-            if old.start_time <= now or old.status == "closed" or old.attendance_records:
+            if old.start_time <= now or old.status != "pending" or old.attendance_records:
                 locked_weeks.add(old.start_time.date() - timedelta(days=old.start_time.weekday()))
             else:
                 db.delete(old)
@@ -138,6 +138,7 @@ def save_schedule(db, data, user, row=None):
                 class_id=row.class_id, subject_id=subject.id, lecturer_id=row.lecturer_id,
                 start_time=start, end_time=end)
             session.status = session_status(session, now)
+            check_early_overlap(db, row.class_id, max(start, now), closes_at(session))
             db.add(session)
         db.commit()
     except IntegrityError:

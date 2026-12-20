@@ -27,4 +27,5 @@ class Student(Base):
     student_class = relationship("ClassModel", back_populates="students")
     face_profile = relationship("FaceProfile", back_populates="student", uselist=False, cascade="all, delete-orphan")
     attendance_records = relationship("AttendanceRecord", back_populates="student", cascade="all, delete-orphan")
+    test_photos = relationship("CameraTestPhoto", back_populates="student", cascade="all, delete-orphan")
     verification_logs = relationship("VerificationLog", back_populates="student")

@@ -160,6 +160,30 @@ void tft_show_ready(const String& session_info) {
     draw_text("Wi-Fi & Server: SẴN SÀNG", 440, COLOR_TEXT_MUTED);
 }
 
+void tft_show_camera_test(const String& message, bool saved) {
+    if (!tft) return;
+    draw_header(saved ? COLOR_GREEN_OK : COLOR_HEADER_BLUE, "TEST ẢNH");
+    draw_card(106, 300, COLOR_CYAN);
+    draw_text(message, 172, COLOR_CYAN, headingFont, 2);
+    draw_text(saved ? "Xem ảnh trên Dashboard" : "Nhìn thẳng vào camera", 257, COLOR_WHITE);
+    draw_text("Không ghi điểm danh", 324, COLOR_AMBER_WARN);
+}
+
+void tft_show_card_issue(const String& mssv, const String& uid) {
+    if (!tft) return;
+    const bool done = uid.length() > 0;
+    draw_header(done ? COLOR_GREEN_OK : COLOR_HEADER_BLUE, done ? "ĐÃ CẤP THẺ" : "CẤP THẺ SV");
+    draw_card(110, 280, COLOR_CYAN);
+    draw_text("MSSV: " + mssv, 166, COLOR_CYAN, bodyFont, 2);
+    if (done) {
+        draw_text("UID: " + uid, 246, COLOR_WHITE, bodyFont, 2);
+        draw_text("Có thể lấy thẻ ra", 334, COLOR_TEXT_MUTED);
+    } else {
+        draw_text("Đặt thẻ trắng lên RC522", 252, COLOR_WHITE, bodyFont, 2);
+        draw_text("Giữ thẻ đến khi báo kết quả", 324, COLOR_AMBER_WARN, bodyFont, 2);
+    }
+}
+
 void tft_show_verifying(const String& mssv) {
     if (!tft) return;
     draw_header(COLOR_AMBER_WARN, "02. ĐANG XÁC MINH");
