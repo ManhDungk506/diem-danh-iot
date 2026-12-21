@@ -2,10 +2,13 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.db.init_db import init_db
+from app.db.database import engine
 from app.ai.face_detector import FaceDetector
 from app.ai.face_embedder import FaceEmbedder
 from app.api.v1 import auth, students, classes, subjects, schedules, sessions, attendance, devices, reports, card_issues
@@ -76,6 +79,18 @@ app.include_router(sessions.router, prefix=api_prefix)
 app.include_router(attendance.router, prefix=api_prefix)
 app.include_router(devices.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)
+
+@app.get("/health/ready", include_in_schema=False)
+def readiness():
+    """Local launcher check. Caddy does not forward this endpoint."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse({"db": False}, status_code=503)
+    ready = all(ai_models.get(name) is not None for name in ("detector", "embedder"))
+    return JSONResponse({"db": True, "ai": ready}, status_code=200 if ready else 503)
+
 
 @app.get("/")
 def root():

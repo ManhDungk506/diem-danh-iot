@@ -1,5 +1,7 @@
 # HƯỚNG DẪN KHỞI CHẠY TOÀN BỘ HỆ THỐNG TRÊN WINDOWS
 
+Với ESP32-S3 chạy qua Blynk V6, dùng [START-SYSTEM.bat và hướng dẫn cấu hình](../docs/tu-dong-hoa-diem-danh.md). Các cách bên dưới chỉ khởi chạy backend và frontend local.
+
 Hệ thống bao gồm 2 thành phần chính: **Backend (FastAPI)** và **Frontend (React Vite)**.
 
 ---

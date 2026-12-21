@@ -8,6 +8,8 @@
 #include "camera_manager.h"
 #include "api_manager.h"
 #include "blynk_manager.h"
+#include "server_config.h"
+#include "retry.h"
 
 static String ready_message = "";
 static bool server_online = false;
@@ -16,8 +18,14 @@ static unsigned long last_ping_ms = 0;
 static String issue_id, issue_mssv;
 static String camera_test_id;
 static bool check_result = false;
+static RetryDelay api_retry;
+static uint32_t retry_ms = 0;
+static bool was_connected = false;
 
 static const char* dashboard_state() {
+    if (wifi_setup_active()) return "WIFI_SETUP";
+    if (!wifi_is_connected()) return was_connected ? "RECONNECTING" : "WIFI_CONNECTING";
+    if (!server_online && server_needs_sync()) return "SYNCING_SERVER";
     if (!server_online) return "API_DOWN";
     if (issue_id.length()) return "CARD_ISSUE";
     if (camera_test_id.length()) return "CAMERA_TEST";
@@ -57,8 +65,9 @@ static void show_reader_state() {
 }
 
 static void refresh_schedule() {
-    wifi_ensure_connected();
     ApiPingResult ping = api_ping_server();
+    if (ping.ok) api_retry.reset();
+    retry_ms = ping.ok ? 0 : api_retry.next();
     String label = ping.message;
     if (ping.ok) {
         if (ping.active_count > 1) label = String(ping.active_count) + " lớp đang mở - tự chọn theo thẻ";
@@ -115,10 +124,8 @@ void setup() {
 
 #if SYSTEM_RUN_MODE == 1
     // GIAI ĐOẠN 1: Test ESP32-S3 + Serial + Wi-Fi + Ping FastAPI
-    if (wifi_init()) {
-        ApiPingResult ping = api_ping_server();
-        Serial.printf("[MODE 1] Ping Server -> OK=%d, Msg=%s\n", ping.ok, ping.message.c_str());
-    }
+    wifi_init();
+    blynk_begin();
 #elif SYSTEM_RUN_MODE == 2
     // GIAI ĐOẠN 2: Test màn hình TFT 320x480
     tft_init(&SPI);
@@ -136,11 +143,7 @@ void setup() {
     tft_init(&SPI);
     tft_show_boot("Đang kết nối Wi-Fi...");
 
-    bool wifi_ok = wifi_init();
-    if (!wifi_ok) {
-        tft_show_connection_error("Không kết nối được Wi-Fi");
-        delay(2500);
-    }
+    wifi_init();
 
     tft_show_boot("Khởi tạo RC522...");
     bool rfid_ok = rfid_init(&SPI);
@@ -157,20 +160,25 @@ void setup() {
     }
 
     blynk_begin();
-    refresh_schedule();
+    tft_show_boot("Đang kết nối Wi-Fi...");
     Serial.println("[SYS] San sang! Go WRITE:<MSSV> neu can nap MSSV vao the trang.");
 #endif
 }
 
 void loop() {
+#if SYSTEM_RUN_MODE == 0 || SYSTEM_RUN_MODE == 1
+    wifi_tick();
+#endif
     handle_serial_commands();
 
 #if SYSTEM_RUN_MODE == 1
+    blynk_tick(server_online, dashboard_state());
     // Định kỳ ping server mỗi 5 giây
     if (millis() - last_ping_ms > 5000) {
         last_ping_ms = millis();
-        if (wifi_ensure_connected()) {
+        if (wifi_is_connected()) {
             ApiPingResult ping = api_ping_server();
+            server_online = ping.ok;
             Serial.printf("[MODE 1] IP=%s | Server=%s | Session=%s\n",
                           wifi_get_ip().c_str(), ping.message.c_str(), ping.active_session_code.c_str());
         }
@@ -214,8 +222,32 @@ void loop() {
     // LUỒNG ĐIỂM DANH CHÍNH (MODE 0)
     // ========================================================================
 
-    // Dashboard issuance takes priority over attendance, even with no open session.
-    if (millis() - last_ping_ms >= (issue_id.length() || camera_test_id.length() ? 1500UL : 5000UL)) refresh_schedule();
+    static bool connected = false;
+    static bool showing_setup = false;
+    if (!wifi_is_connected()) {
+        if (connected || showing_setup != wifi_setup_active()) {
+            showing_setup = wifi_setup_active();
+            if (showing_setup) tft_show_wifi_setup(wifi_setup_password());
+            else tft_show_boot("Đang kết nối lại Wi-Fi...");
+        }
+        connected = server_online = false;
+        issue_id = issue_mssv = camera_test_id = ready_message = "";
+        last_ping_ms = 0;
+        blynk_tick(false, dashboard_state());
+        delay(10);
+        return;
+    }
+    if (!connected) {
+        connected = was_connected = true;
+        showing_setup = false;
+        api_retry.reset();
+        tft_show_boot("Đang đồng bộ máy chủ...");
+    }
+    // Only status GETs are retried. A failed attendance POST may already have committed.
+    const uint32_t interval = server_online ?
+        (issue_id.length() || camera_test_id.length() ? 1500UL : 5000UL) : retry_ms;
+    if (!last_ping_ms || server_config_received() || millis() - last_ping_ms >= interval)
+        refresh_schedule();
     blynk_tick(server_online, dashboard_state());
     static bool last_enabled = true;
     if (last_enabled != blynk_scan_enabled()) {
@@ -296,6 +328,7 @@ void loop() {
     ApiVerifyResult api_res = api_verify_attendance(card.mssv, card.uid, fb->buf, fb->len);
     camera_release_frame(fb); // Giải phóng frame buffer PSRAM ngay sau khi gửi
     check_result = api_res.status == "check_result";
+    if (!api_res.network_ok) last_ping_ms = 0;
     if (api_res.network_ok && api_res.status != "already_attended") {
         blynk_record(api_res.success);
     }

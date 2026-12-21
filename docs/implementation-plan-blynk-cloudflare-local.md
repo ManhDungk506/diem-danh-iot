@@ -1,5 +1,7 @@
 # Kế hoạch triển khai Blynk + Cloudflare Tunnel + backend local
 
+> **Cập nhật phase 1–4** — Xem [hướng dẫn vận hành bản V6](tu-dong-hoa-diem-danh.md) cho firmware có xác minh chữ ký và launcher `START-SYSTEM.bat`. Các bước sửa URL và nạp lại mỗi khi Quick Tunnel đổi địa chỉ trong kế hoạch ban đầu bên dưới chỉ áp dụng cho firmware cũ.
+
 **Mục tiêu** — ESP32-S3 dùng pin dự phòng và hotspot điện thoại 2,4 GHz. Laptop ở mạng khác vẫn nhận ảnh, xác minh khuôn mặt và lưu điểm danh. Người vận hành xem trạng thái và tạm dừng quét từ Blynk Web Dashboard.
 
 **Giới hạn vận hành** — Laptop phải bật, không ngủ và có Internet trong buổi điểm danh. FastAPI, bộ lọc đường dẫn và tunnel phải cùng hoạt động. React chỉ cần khi quản lý buổi học. Khi laptop tắt, Blynk vẫn có thể thấy bo online nhưng bo không thể xác minh hay ghi điểm danh.

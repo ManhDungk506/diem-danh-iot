@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include "reader_tls.h"
+#include "server_config.h"
 #include <mqtt_client.h>
 #include <atomic>
 
@@ -11,6 +12,9 @@ namespace {
 // Only the MQTT task receives network events. The Arduino loop owns the NVS and counters.
 esp_mqtt_client_handle_t client = nullptr;
 QueueHandle_t redirectQueue = nullptr;
+struct ServerUpdate { char data[320]; size_t length; };
+QueueHandle_t updates = nullptr;
+uint32_t lastConfigRequest = 0;
 struct Redirect { char uri[80]; };
 std::atomic<bool> online{false};
 std::atomic<bool> refresh{false};
@@ -49,6 +53,12 @@ void onEvent(void*, esp_event_base_t, int32_t id, void* data) {
             if (topicIs(event, "downlink/ds/Attendance Enable") && event->data_len == 1) {
                 char value = event->data[0];
                 if (value == '0' || value == '1') requested = value - '0';
+            } else if (topicIs(event, "downlink/ds/Server Config") && event->data_len > 0 &&
+                       event->data_len <= 320) {
+                ServerUpdate update;
+                update.length = event->data_len;
+                memcpy(update.data, event->data, update.length);
+                xQueueOverwrite(updates, &update);
             } else if (topicIs(event, "downlink/redirect")) {
                 // The token must never be sent to a third-party broker or plaintext endpoint.
                 const char* regions[] = {"sgp1", "fra1", "lon1", "ny3", "blr1"};
@@ -94,6 +104,7 @@ void blynk_begin() {
         return;
     }
     redirectQueue = xQueueCreate(1, sizeof(Redirect));
+    updates = xQueueCreate(1, sizeof(ServerUpdate));
     persistent = prefs.begin("attendance", false);
     if (persistent) enabled = prefs.getBool("enabled", true);
 }
@@ -109,7 +120,11 @@ void blynk_record(bool success) {
 }
 
 void blynk_tick(bool backend, const char* state) {
-    if (!redirectQueue) return;
+    if (!redirectQueue || !updates) return;
+    ServerUpdate update;
+    if (xQueueReceive(updates, &update, 0) == pdTRUE) {
+        server_config_receive(update.data, update.length);
+    }
     if (!client) {
         static uint32_t lastTry = 0;
         if (wifi_is_connected() && wifi_time_ready() && (!lastTry || millis() - lastTry >= 10000)) {
@@ -141,6 +156,12 @@ void blynk_tick(bool backend, const char* state) {
         syncing = true;
         syncStarted = millis();
         publish("get/ds", "Attendance Enable");
+        lastConfigRequest = 0;
+    }
+    // Also pull V6 after missed MQTT updates or an offline boot.
+    if (!lastConfigRequest || millis() - lastConfigRequest >= (backend ? 600000UL : 60000UL)) {
+        publish("get/ds", "Server Config");
+        lastConfigRequest = millis();
     }
     int value = requested.exchange(-1);
     if (value != -1) {

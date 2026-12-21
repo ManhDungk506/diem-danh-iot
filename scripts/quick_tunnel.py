@@ -102,7 +102,7 @@ def check_routes(http, url, processes, seconds, *, backend_only=False):
             print(f"[WAIT] {url}: {reason}")
             next_notice = time.monotonic() + 10
         time.sleep(1)
-    raise RuntimeError(f"Het thoi gian cho {url}: {reason}. Chua cap nhat secrets.h.")
+    raise RuntimeError(f"Het thoi gian cho {url}: {reason}.")
 
 
 def set_origin(path, url):

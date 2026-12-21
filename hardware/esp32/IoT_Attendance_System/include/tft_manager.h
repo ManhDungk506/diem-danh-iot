@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 
+void tft_show_wifi_setup(const String& password);
 void tft_init(SPIClass* spi_bus);
 void tft_show_boot(const String& subtitle);
 void tft_show_paused();

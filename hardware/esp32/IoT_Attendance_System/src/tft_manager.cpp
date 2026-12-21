@@ -144,6 +144,18 @@ void tft_show_boot(const String& subtitle) {
     draw_text("ESP32-S3 / OV3660 / NFC", 322, COLOR_TEXT_MUTED);
 }
 
+void tft_show_wifi_setup(const String& password) {
+    if (!tft) return;
+    draw_header(COLOR_HEADER_BLUE, "CẤU HÌNH WI-FI");
+    draw_card(90, 320, COLOR_CYAN);
+    draw_text("Kết nối điện thoại với", 138, COLOR_TEXT_MUTED);
+    draw_text("Attendance-Setup", 181, COLOR_WHITE, bodyFont);
+    draw_text("Mật khẩu", 228, COLOR_TEXT_MUTED);
+    draw_text(password, 265, COLOR_CYAN, bodyFont);
+    draw_text("Mở trình duyệt", 324, COLOR_TEXT_MUTED);
+    draw_text("192.168.4.1", 367, COLOR_WHITE, bodyFont);
+}
+
 void tft_show_paused() {
     if (!tft) return;
     draw_header(COLOR_HEADER_BLUE, "IOT ATTENDANCE");

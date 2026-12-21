@@ -1,6 +1,10 @@
 # HỆ THỐNG ĐIỂM DANH VÀ QUẢN LÝ SINH VIÊN BẰNG QR/NFC, AI XÁC MINH KHUÔN MẶT VÀ IOT
 **QR/RFID and AI Face Verification Based IoT Student Attendance System**
 
+## Chạy ESP32-S3 bằng pin qua Blynk và Cloudflare
+
+Xem [hướng dẫn chuyển sang Blynk V6 và cấu hình Wi-Fi bằng điện thoại](docs/tu-dong-hoa-diem-danh.md). Chạy `.\scripts\START-SYSTEM.bat --check` để kiểm tra local. Sau khi thiết lập V6 và nạp bản firmware mới, dùng `.\scripts\START-SYSTEM.bat` cho mỗi buổi điểm danh.
+
 ---
 
 ## Sử dụng dashboard và thời khóa biểu

@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include <ArduinoJson.h>
 #include "reader_tls.h"
+#include "server_config.h"
 #include <esp_http_client.h>
 #include <esp_system.h>
 
@@ -42,8 +43,7 @@ public:
     }
 
     bool open(const String& path, const String& contentType = "", size_t size = 0,
-              const String& cardUid = "") {
-        String origin = SERVER_BASE_URL;
+              const String& cardUid = "", const String& origin = server_origin()) {
         if (!allowed_origin(origin) || !wifi_is_connected()) return false;
         bool secure = origin.startsWith("https://");
         if (secure && !wifi_time_ready()) return false;
@@ -104,7 +104,7 @@ public:
 };
 }
 
-ApiPingResult api_ping_server() {
+static ApiPingResult ping_origin(const String& origin) {
     ApiPingResult res;
     res.ok = false;
 
@@ -113,18 +113,18 @@ ApiPingResult api_ping_server() {
         return res;
     }
 
-    if (!allowed_origin(SERVER_BASE_URL)) {
-        res.message = "Kiểm tra URL trong secrets.h";
+    if (!allowed_origin(origin)) {
+        res.message = "Đang chờ Server Config V6";
         return res;
     }
-    if (String(SERVER_BASE_URL).startsWith("https://") && !wifi_time_ready()) {
+    if (origin.startsWith("https://") && !wifi_time_ready()) {
         res.message = "Đang đồng bộ giờ NTP";
         return res;
     }
 
     ReaderRequest request;
     JsonDocument doc;
-    int code = request.open(API_PING_PATH) ? request.response(doc) : -1;
+    int code = request.open(API_PING_PATH, "", 0, "", origin) ? request.response(doc) : -1;
     if (code == 200) {
         res.ok = doc["online"] | false;
         res.active_session_code = doc["active_session_code"] | "";
@@ -143,6 +143,25 @@ ApiPingResult api_ping_server() {
         res.message = "Lỗi máy chủ HTTP " + String(code);
     }
     return res;
+}
+
+ApiPingResult api_ping_server() {
+    static uint32_t lastTrial = 0;
+    static String lastUrl;
+    if (wifi_is_connected() && server_config_pending()) {
+        String url = server_candidate();
+        if (url != lastUrl || millis() - lastTrial >= 15000) {
+            lastUrl = url;
+            lastTrial = millis();
+            ApiPingResult trial = ping_origin(url);
+            if (trial.ok && server_accept()) {
+                Serial.println("[API] Signed origin verified and saved.");
+                return trial;
+            }
+            Serial.println("[API] Candidate not activated, keeping previous origin.");
+        }
+    }
+    return ping_origin(server_origin());
 }
 
 int api_send_camera_test(const String& test_id, const String& uid, uint8_t* jpeg, size_t length) {
@@ -195,7 +214,7 @@ ApiVerifyResult api_verify_attendance(const String& mssv, const String& uid, con
     res.score = 0.0f;
     res.http_code = 0;
 
-    if (!wifi_ensure_connected()) {
+    if (!wifi_is_connected()) {
         res.status = "wifi_error";
         res.message = "Mất kết nối Wi-Fi";
         return res;
