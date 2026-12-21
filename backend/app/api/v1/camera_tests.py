@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_admin
-from app.api.v1.card_issues import PENDING, paired, reader_key, require_reader
+from app.api.v1.card_issues import PENDING, reader_key, require_reader
 from app.core.config import settings
 from app.db.database import get_db
 from app.models import CameraTest, CameraTestPhoto, CardIssue, Student
@@ -20,9 +20,7 @@ ADMIN = [Depends(require_admin)]
 PAGE_SIZE = 6
 
 
-def test_command(db, code, key):
-    if not paired(code, key):
-        return {}
+def test_command(db, code):
     test = db.get(CameraTest, code)
     now = local_now()
     if not test or test.expires_at <= now:

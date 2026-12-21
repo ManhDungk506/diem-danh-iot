@@ -1,11 +1,21 @@
 #include "wifi_manager.h"
 #include "config.h"
 #include <WiFi.h>
+#include <time.h>
+
+bool wifi_time_ready() {
+    return time(nullptr) >= 1735689600; // Reject the unsynchronized epoch at boot.
+}
 
 bool wifi_init() {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    static bool clockStarted = false;
+    if (!clockStarted) {
+        configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+        clockStarted = true;
+    }
 
     Serial.printf("[WIFI] Dang ket noi toi SSID: %s", WIFI_SSID);
     unsigned long start = millis();

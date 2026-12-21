@@ -251,7 +251,12 @@ class AttendanceService:
     ) -> AttendanceVerifyResponse:
         """Xác minh điểm danh từ ESP32-S3 gửi MSSV + ảnh JPEG multipart."""
         overall_start = time.perf_counter()
-        query_img = self._decode_image_bytes(image_bytes)
+        try:
+            query_img = self._decode_image_bytes(image_bytes)
+        except cv2.error:
+            query_img = None
+        if query_img is None:
+            raise AttendanceException(400, "INVALID_IMAGE", "Không đọc được ảnh JPEG từ camera.")
         try:
             uid = normalize_uid(card_uid)
         except ValueError:

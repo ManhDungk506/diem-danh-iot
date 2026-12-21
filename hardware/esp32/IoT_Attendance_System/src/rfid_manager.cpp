@@ -196,6 +196,6 @@ bool rfid_write_mssv(const String& mssv, String& out_error) {
         return false;
     }
 
-    Serial.printf("[RC522] Da ghi MSSV '%s' vao the thanh cong!\n", clean.c_str());
+    Serial.println("[RC522] Da ghi the thanh cong!");
     return true;
 }

@@ -17,6 +17,9 @@ from app.services import attendance_service, course_service, session_service, st
 from app.api.v1 import attendance, schedules, card_issues, camera_tests
 
 
+READER = {"X-Reader-Code": "TEST_RC522", "X-Reader-Key": "test-reader-key"}
+STATUS = "attendance/esp32/status"
+ISSUE = "card-issues/students/1"
 START = datetime(2026, 12, 14, 9, 15)
 COURSE = dict(semester="2026-1", subject_code="CS101", subject_name="Tin học",
               lecturer_id=2, class_id=1, first_week="2026-12-14", last_week="2026-12-28",
@@ -94,7 +97,7 @@ def test_timetable_window_and_early_close(dashboard):
     for delta, expected in [(0, True), (1799, True), (1800, False)]:
         clock[0] = START + timedelta(seconds=delta)
         assert bool(client.get("sessions?status=active").json()) == expected
-        assert bool(client.get("attendance/esp32/status").json()["active_session_id"]) == expected
+        assert bool(client.get(STATUS, headers=READER).json()["active_session_id"]) == expected
         qr = client.post("attendance/qr/validate", json={"session_id": 1, "mssv": "SV001"})
         assert qr.json()["is_valid"] == expected
     clock[0] = START + timedelta(weeks=1)
@@ -131,7 +134,7 @@ def test_open_early_for_web_and_esp32(dashboard, actor):
     assert row["closes_at"] == (START + timedelta(minutes=30)).isoformat()
     assert [r["id"] for r in client.get("sessions?status=pending").json()] == [2, 3]
     assert client.get("sessions?status=active").json() == [row]
-    assert client.get("attendance/esp32/status").json()["active_session_id"] == 1
+    assert client.get(STATUS, headers=READER).json()["active_session_id"] == 1
     qr = {"session_id": 1, "mssv": "SV001"}
     assert client.post("attendance/qr/validate", json=qr).json()["is_valid"]
     assert client.post(path).status_code == 409
@@ -139,7 +142,7 @@ def test_open_early_for_web_and_esp32(dashboard, actor):
     assert client.get("sessions/1").json() == row
     clock[0] = START + timedelta(minutes=30)
     assert not client.post("attendance/qr/validate", json=qr).json()["is_valid"]
-    assert not client.get("attendance/esp32/status").json()["active_session_id"]
+    assert not client.get(STATUS, headers=READER).json()["active_session_id"]
     assert client.post(path).status_code == 409
 
 
@@ -161,7 +164,7 @@ def test_open_early_cannot_reopen_or_overlap_same_class(dashboard):
     assert client.post("sessions/2/open-early").status_code == 401
 
 
-def test_parallel_classes_uid_and_roster(dashboard):
+def test_parallel_classes_uid_and_roster(dashboard, camera_jpeg):
     client, clock, factory = dashboard
     assert client.post("schedules", json=COURSE).status_code == 200
     assert client.post("schedules", json=dict(COURSE, class_id=2)).status_code == 409
@@ -173,21 +176,21 @@ def test_parallel_classes_uid_and_roster(dashboard):
         assert db.query(Subject).count() == 1
         assert db.query(AttendanceSession).count() == 6
     clock[0] = START
-    assert client.get("attendance/esp32/status").json()["active_count"] == 2
+    assert client.get(STATUS, headers=READER).json()["active_count"] == 2
     wrong_class = client.post("attendance/qr/validate", json={"session_id": 1, "mssv": "SV002"})
     assert not wrong_class.json()["is_valid"]
-    files = {"image": ("cam.jpg", b"invalid", "image/jpeg")}
+    files = {"image": ("cam.jpg", camera_jpeg, "image/jpeg")}
     card = {"card_uid": "11:22:33:02"}
-    response = client.post("attendance/esp32/verify", data=card, files=files).json()
+    response = client.post("attendance/esp32/verify", headers=READER, data=card, files=files).json()
     assert response["mssv"] == "SV002" and response["session_code"] == "TKB-2-20261214"
     assert response["status"] == "no_face_profile"
-    response = client.post("attendance/esp32/verify", data=dict(card, session_id=1), files=files)
+    response = client.post("attendance/esp32/verify", headers=READER, data=dict(card, session_id=1), files=files)
     assert response.json()["status"] == "not_in_class"
     with factory() as db:
         db.add(AttendanceRecord(student_id=1, session_id=1, attendance_time=START))
         db.commit()
     assert client.patch("sessions/1/status", json={"status": "closed"}).status_code == 200
-    assert client.get("attendance/esp32/status").json()["class_code"] == "C2"
+    assert client.get(STATUS, headers=READER).json()["class_code"] == "C2"
 
 
 def test_esp32_camera_thresholds_only_apply_to_card_scans(dashboard, monkeypatch):
@@ -216,7 +219,7 @@ def test_esp32_camera_thresholds_only_apply_to_card_scans(dashboard, monkeypatch
                   request_id="webcam", device_code="DEV_ESP32_S3")
     assert client.post("attendance/verify", json=webcam).json()["result_code"] == "LOW_QUALITY"
     detector.detect_faces.assert_not_called()
-    response = client.post("attendance/esp32/verify", data={"card_uid": "11223301"},
+    response = client.post("attendance/esp32/verify", headers=READER, data={"card_uid": "11223301"},
                            files={"image": ("cam.jpg", jpeg, "image/jpeg")})
     assert response.json()["success"] is True
     with factory() as db:
@@ -234,7 +237,7 @@ def test_esp32_camera_thresholds_only_apply_to_card_scans(dashboard, monkeypatch
     decoded = cv2.imdecode(np.frombuffer(photo.content, np.uint8), cv2.IMREAD_GRAYSCALE)
     assert decoded.shape == frame.shape and np.abs(decoded.astype(float) - frame).mean() < 2
     other = cv2.imencode(".jpg", 255 - frame)[1].tobytes()
-    again = client.post("attendance/esp32/verify", data={"card_uid": "11223301"},
+    again = client.post("attendance/esp32/verify", headers=READER, data={"card_uid": "11223301"},
                         files={"image": ("other.jpg", other, "image/jpeg")})
     assert again.json()["result_code"] == "ALREADY_ATTENDED"
     assert client.get(route, headers=headers("gv1")).content == photo.content
@@ -356,15 +359,15 @@ def test_face_processing_cannot_extend_window(dashboard):
         assert db.query(AttendanceRecord).count() == 0
 
 
-def test_invalid_schedule_and_unknown_uid(dashboard):
+def test_invalid_schedule_and_unknown_uid(dashboard, camera_jpeg):
     client, clock, _ = dashboard
     assert client.post("schedules", json=dict(COURSE, end_at="07:00")).status_code == 422
     assert client.post("schedules", json=dict(COURSE, weekday=7)).status_code == 422
     assert client.post("schedules", json=dict(COURSE, last_week="2026-12-07")).status_code == 422
     assert client.post("schedules", json=COURSE).status_code == 200
     clock[0] = START
-    files = {"image": ("cam.jpg", b"invalid", "image/jpeg")}
-    response = client.post("attendance/esp32/verify", data={"mssv": "SV001", "card_uid": "00001111"}, files=files)
+    files = {"image": ("cam.jpg", camera_jpeg, "image/jpeg")}
+    response = client.post("attendance/esp32/verify", headers=READER, data={"mssv": "SV001", "card_uid": "00001111"}, files=files)
     assert response.json()["status"] == "invalid_student"
     client.headers.pop("Authorization")
     assert client.get("students").status_code == 401
@@ -454,11 +457,6 @@ def test_edit_future_course_code_and_name(dashboard):
     assert rows[0]["start_time"] == "2026-12-16T09:15:00"
 
 
-READER = {"X-Reader-Code": "TEST_RC522", "X-Reader-Key": "test-reader-key"}
-STATUS = "attendance/esp32/status"
-ISSUE = "card-issues/students/1"
-
-
 def test_camera_test_gallery_is_private_and_independent(dashboard):
     import cv2
     import numpy as np
@@ -468,7 +466,7 @@ def test_camera_test_gallery_is_private_and_independent(dashboard):
         assert client.request(method, url, headers=headers("gv1")).status_code == 403
     assert client.post(base + "/start").json()["active"]
     assert not client.get(STATUS, headers=READER).json()["camera_test_id"]
-    assert not client.get(STATUS, headers={"X-Camera-Test": "1"}).json()["camera_test_id"]
+    assert client.get(STATUS, headers={"X-Camera-Test": "1"}).status_code == 403
     command = client.get(STATUS, headers={**READER, "X-Camera-Test": "1"}).json()
     assert not command["active_session_id"] and command["camera_test_id"]
     assert client.get(base).json()["ready"]
@@ -559,7 +557,7 @@ def prepare_card(client):
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "waiting"
     request_id = result.json()["request_id"]
-    assert not client.get(STATUS).json()["issue_id"]
+    assert client.get(STATUS).status_code == 403
     command = client.get(STATUS, headers=READER).json()
     assert command["issue_id"] == request_id and command["issue_mssv"] == "SV001"
     assert command["active_session_id"] is None

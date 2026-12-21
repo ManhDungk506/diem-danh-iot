@@ -48,6 +48,7 @@ yarn-error.log*
 *.db-journal
 *.db-wal
 backend/attendance.db
+backend/backups/
 backend/data/faces/*
 !backend/data/faces/.gitkeep
 data/faces/*
@@ -66,6 +67,7 @@ frontend/.env.*
 
 # Wi-Fi / Local Secrets Override (nếu tạo thêm file riêng)
 **/secrets.h
+**/.secrets.h.tmp
 **/wifi_secrets.h
 
 # Operating System & IDE

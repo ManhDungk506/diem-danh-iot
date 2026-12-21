@@ -12,13 +12,13 @@
 // 4 = Giai đoạn 4: Test camera OV3660 (khởi tạo & chụp ảnh JPEG vào PSRAM)
 #define SYSTEM_RUN_MODE 0
 
-// Thông tin kết nối Wi-Fi (Sửa lại theo mạng Wi-Fi phòng thực hành / laptop hotspot)
-#define WIFI_SSID       "A3-703"
-#define WIFI_PASSWORD   "88888888"
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.example.h"
+#endif
 #define WIFI_TIMEOUT_MS 15000
 
-// Địa chỉ Backend FastAPI (Chạy ipconfig trên Windows để lấy IPv4 của laptop)
-#define SERVER_BASE_URL "http://192.168.1.2:8000"
 #define API_PING_PATH   "/api/v1/attendance/esp32/status"
 #define API_VERIFY_PATH "/api/v1/attendance/esp32/verify"
 

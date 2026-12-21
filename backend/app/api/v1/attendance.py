@@ -1,6 +1,9 @@
+from collections import deque
+from time import monotonic
+
 from fastapi import APIRouter, Depends, Header, UploadFile, File, Form, HTTPException, Response
 from app.api.deps import get_current_user
-from app.api.v1.card_issues import reader_command
+from app.api.v1.card_issues import reader_command, require_reader
 from app.api.v1.camera_tests import test_command
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
@@ -18,6 +21,19 @@ from app.services.session_service import open_now, local_now, check_owner
 from app.models import AttendanceSession, User
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
+
+# One paired reader, one Uvicorn worker. Status polling has a separate path.
+_verify_times = deque(maxlen=6)
+VERIFY_WINDOW_SECONDS = 10
+MAX_CAMERA_BYTES = 1024 * 1024
+
+
+def _limit_reader_verifications():
+    now = monotonic()
+    if len(_verify_times) == _verify_times.maxlen and now - _verify_times[0] < VERIFY_WINDOW_SECONDS:
+        raise HTTPException(429, "Đầu đọc gửi ảnh quá nhanh. Vui lòng thử lại sau.")
+    _verify_times.append(now)
+
 
 @router.post("/qr/validate", response_model=QRValidateResponse)
 def validate_qr(request: QRValidateRequest, db: Session = Depends(get_db)):
@@ -41,12 +57,12 @@ def verify_attendance(request: AttendanceVerifyRequest, db: Session = Depends(ge
     return response
 
 @router.get("/esp32/status", response_model=ESP32StatusResponse)
-def esp32_status(db: Session = Depends(get_db), x_reader_code: str = Header(""), x_reader_key: str = Header(""),
+def esp32_status(db: Session = Depends(get_db), reader: str = Depends(require_reader),
                  x_camera_test: str = Header("")):
     """Endpoint nhẹ để ESP32-S3 kiểm tra kết nối Wi-Fi/Server và lấy buổi học đang mở."""
-    command = reader_command(db, x_reader_code, x_reader_key)
+    command = reader_command(db, reader)
     if not command and x_camera_test == "1":
-        command = test_command(db, x_reader_code, x_reader_key)
+        command = test_command(db, reader)
     active = db.query(AttendanceSession).filter(open_now(local_now())).order_by(AttendanceSession.id).all()
     active_session = active[0] if active else None
     if not active_session:
@@ -74,8 +90,9 @@ async def verify_esp32_attendance(
     card_uid: str = Form(""),
     image: UploadFile = File(...),
     session_id: Optional[int] = Form(None),
-    device_code: str = Form("DEV_ESP32_S3"),
+    device_code: Optional[str] = Form(None),
     request_id: Optional[str] = Form(None),
+    reader: str = Depends(require_reader),
     db: Session = Depends(get_db)
 ):
     """
@@ -83,14 +100,23 @@ async def verify_esp32_attendance(
     Nhận UID, MSSV (nếu có) và ảnh JPEG từ camera qua multipart/form-data.
     Nếu không truyền session_id, backend tự động lấy buổi học đang mở (active).
     """
-    image_bytes = await image.read()
+    if device_code is not None and device_code != reader:
+        raise HTTPException(403, "Mã thiết bị không khớp với đầu đọc.")
+    if image.content_type != "image/jpeg":
+        raise HTTPException(415, "Camera phải gửi ảnh JPEG.")
+    image_bytes = await image.read(MAX_CAMERA_BYTES + 1)
+    if len(image_bytes) > MAX_CAMERA_BYTES:
+        raise HTTPException(413, "Ảnh điểm danh vượt quá 1 MiB.")
+    if not image_bytes.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(400, "Dữ liệu ảnh JPEG không hợp lệ.")
+    _limit_reader_verifications()
     service = AttendanceService(db)
     res = service.verify_esp32_attendance(
         raw_mssv=mssv,
         card_uid=card_uid,
         image_bytes=image_bytes,
         session_id=session_id,
-        device_code=device_code,
+        device_code=reader,
         request_id=request_id
     )
     esp_status = AttendanceService.map_result_code_to_esp32_status(res.result_code)

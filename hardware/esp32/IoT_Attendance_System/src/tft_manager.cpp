@@ -144,6 +144,14 @@ void tft_show_boot(const String& subtitle) {
     draw_text("ESP32-S3 / OV3660 / NFC", 322, COLOR_TEXT_MUTED);
 }
 
+void tft_show_paused() {
+    if (!tft) return;
+    draw_header(COLOR_HEADER_BLUE, "IOT ATTENDANCE");
+    draw_card(130, 230, COLOR_AMBER_WARN);
+    draw_text("TẠM DỪNG", 192, COLOR_AMBER_WARN, headingFont);
+    draw_text("Kiểm tra Attendance Enable trên Blynk", 245, COLOR_WHITE, bodyFont, 3);
+}
+
 void tft_show_ready(const String& session_info) {
     if (!tft) return;
     draw_header(COLOR_HEADER_BLUE, "01. SẴN SÀNG");

@@ -7,6 +7,7 @@
 #include "rfid_manager.h"
 #include "camera_manager.h"
 #include "api_manager.h"
+#include "blynk_manager.h"
 
 static String ready_message = "";
 static bool server_online = false;
@@ -14,6 +15,15 @@ static String pending_write_mssv = "";
 static unsigned long last_ping_ms = 0;
 static String issue_id, issue_mssv;
 static String camera_test_id;
+static bool check_result = false;
+
+static const char* dashboard_state() {
+    if (!server_online) return "API_DOWN";
+    if (issue_id.length()) return "CARD_ISSUE";
+    if (camera_test_id.length()) return "CAMERA_TEST";
+    if (check_result) return "CHECK_RESULT";
+    return ready_message.length() ? "READY" : "NO_SESSION";
+}
 
 // Xử lý lệnh từ Serial Monitor (Ví dụ: WRITE:22123456 hoặc PING)
 static void handle_serial_commands() {
@@ -25,8 +35,7 @@ static void handle_serial_commands() {
     if (cmd.startsWith("WRITE:")) {
         pending_write_mssv = cmd.substring(6);
         pending_write_mssv.trim();
-        Serial.printf("[CMD] Hay cham the trang vao RC522 de ghi MSSV: '%s'\n",
-                      pending_write_mssv.c_str());
+        Serial.println("[CMD] Hay cham the trang vao RC522 de ghi MSSV.");
     } else if (cmd.equalsIgnoreCase("CANCEL")) {
         pending_write_mssv = "";
         Serial.println("[CMD] Da huy che do ghi the.");
@@ -42,6 +51,7 @@ static void handle_serial_commands() {
 static void show_reader_state() {
     if (issue_id.length()) tft_show_card_issue(issue_mssv);
     else if (camera_test_id.length()) tft_show_camera_test("QUÉT THẺ");
+    else if (server_online && !blynk_scan_enabled()) tft_show_paused();
     else if (server_online) tft_show_ready(ready_message);
     else tft_show_connection_error(ready_message);
 }
@@ -146,6 +156,7 @@ void setup() {
         delay(2500);
     }
 
+    blynk_begin();
     refresh_schedule();
     Serial.println("[SYS] San sang! Go WRITE:<MSSV> neu can nap MSSV vao the trang.");
 #endif
@@ -181,7 +192,7 @@ void loop() {
     } else {
         RfidReadResult card = rfid_poll_card();
         if (card.status == RfidStatus::OK) {
-            Serial.printf("[MODE 3] UID=%s | MSSV=%s\n", card.uid.c_str(), card.mssv.c_str());
+            Serial.println("[MODE 3] Doc the thanh cong.");
             delay(1200);
         } else if (card.status != RfidStatus::NO_CARD) {
             Serial.printf("[MODE 3] Loi doc the: %s\n", card.error_message.c_str());
@@ -205,6 +216,12 @@ void loop() {
 
     // Dashboard issuance takes priority over attendance, even with no open session.
     if (millis() - last_ping_ms >= (issue_id.length() || camera_test_id.length() ? 1500UL : 5000UL)) refresh_schedule();
+    blynk_tick(server_online, dashboard_state());
+    static bool last_enabled = true;
+    if (last_enabled != blynk_scan_enabled()) {
+        last_enabled = blynk_scan_enabled();
+        show_reader_state();
+    }
     if (issue_id.length()) {
         pending_write_mssv = "";
         poll_card_issue();
@@ -225,7 +242,7 @@ void loop() {
         return;
     }
 
-    if (!server_online || (!ready_message.length() && !camera_test_id.length())) {
+    if (!server_online || (!camera_test_id.length() && (!ready_message.length() || !blynk_scan_enabled()))) {
         delay(100);
         return;
     }
@@ -246,8 +263,7 @@ void loop() {
         return;
     }
 
-    Serial.printf("[MAIN] Quet the thanh cong! UID=%s | MSSV=%s\n",
-                  card.uid.c_str(), card.mssv.c_str());
+    Serial.println("[MAIN] Quet the thanh cong.");
 
     // 3. Hiển thị trạng thái 02: ĐANG XÁC MINH & cho sinh viên 600ms nhìn camera
     if (camera_test_id.length()) tft_show_camera_test("ĐANG CHỤP");
@@ -279,6 +295,11 @@ void loop() {
     // 5. Gửi MSSV + ảnh JPEG lên Backend FastAPI
     ApiVerifyResult api_res = api_verify_attendance(card.mssv, card.uid, fb->buf, fb->len);
     camera_release_frame(fb); // Giải phóng frame buffer PSRAM ngay sau khi gửi
+    check_result = api_res.status == "check_result";
+    if (api_res.network_ok && api_res.status != "already_attended") {
+        blynk_record(api_res.success);
+    }
+    blynk_tick(server_online, dashboard_state());
 
     // 6. Phân loại kết quả và hiển thị lên TFT
     if (!api_res.network_ok) {

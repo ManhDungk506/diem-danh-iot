@@ -1,0 +1,26 @@
+# Only the reader routes may pass through cloudflared. Keep Vite and admin APIs local.
+http://:8081 {
+	bind 127.0.0.1
+	header Cache-Control "no-store"
+
+	@status {
+		method GET
+		path /api/v1/attendance/esp32/status
+	}
+	@send {
+		method POST
+		path_regexp reader ^/api/v1/(attendance/esp32/verify|card-issues/[a-f0-9]{32}/(reserve|result)|camera-tests/[a-f0-9]{32}/capture)$
+	}
+	handle @status {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle @send {
+		request_body {
+			max_size 1200KB
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		respond 404
+	}
+}

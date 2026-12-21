@@ -45,6 +45,25 @@ Tài liệu tương tác Swagger UI luôn có sẵn tại: `http://localhost:800
 ---
 
 ## 4. Báo cáo & Thiết bị IoT
+
+### API riêng cho đầu đọc ESP32-S3
+
+Cả 5 tuyến dưới đây yêu cầu `X-Reader-Code` và `X-Reader-Key`. Khi thiếu hoặc sai khóa, backend trả HTTP 403. Token đăng nhập dashboard không thay thế được khóa đầu đọc.
+
+| Phương thức | Đường dẫn | Dữ liệu |
+|---|---|---|
+| GET | `/api/v1/attendance/esp32/status` | Thêm `X-Camera-Test: 1` nếu bo hỗ trợ lệnh thử camera. |
+| POST | `/api/v1/attendance/esp32/verify` | Multipart gồm `image` (JPEG tối đa 1 MiB), `card_uid`, `mssv`, `request_id`. Nếu gửi `device_code`, giá trị phải trùng header đã xác thực. |
+| POST | `/api/v1/card-issues/{request_id}/reserve` | JSON chứa `card_uid`. |
+| POST | `/api/v1/card-issues/{request_id}/result` | JSON chứa `card_uid`, `readback`, `error`. |
+| POST | `/api/v1/camera-tests/{test_id}/capture` | JPEG và header `X-Card-UID`. |
+
+Verify trả 400 nếu ảnh hỏng, 413 nếu quá lớn, 415 nếu trường ảnh khác `image/jpeg` và 429 khi vượt 6 lượt xác minh trong 10 giây trên một worker. HTTP 200 vẫn cần kiểm tra `success` và `status` trước khi hiển thị kết quả.
+
+Xem [kế hoạch tích hợp tunnel](implementation-plan-blynk-cloudflare-local.md) để ghép khóa và kiểm tra đường dẫn. Firmware LAN cũ chưa gửi hai header khi xác minh nên cần nạp lại firmware tương ứng.
+
+### API dashboard và quản trị
+
 * **`GET /api/v1/camera-tests`** — Admin xem lịch sử ảnh test. `total` và `latest_id` là tổng số ảnh và ID mới nhất của toàn bộ lịch sử, kể cả khi xem trang cũ.
 * **`DELETE /api/v1/camera-tests/photos/{photo_id}`** — Admin xóa một ảnh test.
 * **`DELETE /api/v1/camera-tests/photos?through_id={latest_id}`** — Admin xóa các ảnh test có ID đến hết `latest_id` lúc xác nhận. Trường `deleted` trả về số ảnh đã xóa.

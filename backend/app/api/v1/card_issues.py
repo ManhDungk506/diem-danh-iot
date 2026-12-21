@@ -5,7 +5,7 @@ from pathlib import Path
 from secrets import compare_digest
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -31,20 +31,16 @@ def reader_key():
         return ""
 
 
-def paired(code, key):
+def require_reader(response: Response, x_reader_code: str = Header(""), x_reader_key: str = Header("")) -> str:
     expected = reader_key()
-    return (code == settings.CARD_READER_CODE and bool(expected) and key.isascii()
-            and compare_digest(key, expected))
+    if not (x_reader_code and x_reader_code == settings.CARD_READER_CODE and expected
+            and x_reader_key.isascii() and compare_digest(x_reader_key, expected)):
+        raise HTTPException(403, "Đầu đọc chưa được ghép nối.", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return x_reader_code
 
 
-def require_reader(x_reader_code: str = Header(""), x_reader_key: str = Header("")):
-    if not paired(x_reader_code, x_reader_key):
-        raise HTTPException(403, "Đầu đọc chưa được ghép nối.")
-
-
-def reader_command(db, code, key):
-    if not code or not paired(code, key):
-        return {}
+def reader_command(db, code):
     job = db.get(CardIssue, code)
     if not job or job.status not in ("waiting", "ready") or job.expires_at <= local_now():
         return {}
